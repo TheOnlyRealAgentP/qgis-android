@@ -14,7 +14,7 @@ pure() {   # no compiled code, or an Android build on PyPI
     --python-version "$pv" --abi "cp${pv/./}" --platform "android_24_arm64_v8a" --platform any --no-deps \
     -r "$repo/deps/python-packages.txt"
 }
-cibw() {   # sdist name, version, extra environment
+cibw() {   # sdist name, version, build settings
   local d=$work/build/cibw/$1; mkdir -p "$d" "$work/tools/sdk/ndk"
   # A private SDK folder: cibuildwheel would otherwise install another NDK into yours.
   for x in build-tools platforms platform-tools cmdline-tools licenses; do ln -sfn "$HOME/Android/Sdk/$x" "$work/tools/sdk/$x"; done
@@ -24,16 +24,18 @@ cibw() {   # sdist name, version, extra environment
   "$host/bin/python" -m pip download -q --no-deps --no-binary=:all: --no-build-isolation -d "$dl" "$1==$2" 2>/dev/null || \
     "$repo/scripts/sdist.py" "$1" "$2" "$dl"
   rm -rf "$d/src"; mkdir -p "$d/src"; tar -xzf "$(ls "$dl/$1-$2".tar.gz)" -C "$d/src" --strip-components=1
-  (cd "$d/src" && ANDROID_HOME=$work/tools/sdk CIBW_BUILD="cp${pv/./}-android_arm64_v8a" CIBW_TEST_SKIP='*' CIBW_ENVIRONMENT="$3" \
+  (cd "$d/src" && ANDROID_HOME=$work/tools/sdk CIBW_BUILD="cp${pv/./}-android_arm64_v8a" CIBW_TEST_SKIP='*' CIBW_BEFORE_BUILD_ANDROID=true \
+     CIBW_CONFIG_SETTINGS_ANDROID="$3" CIBW_ENVIRONMENT_ANDROID="LDFLAGS='-Wl,-z,max-page-size=16384'" \
      nice -n 10 "$host/bin/python" -m cibuildwheel --platform android --archs arm64_v8a --output-dir "$d/dist" .)
   "$host/bin/python" -m zipfile -e "$d"/dist/*.whl "$out"
 }
-numpy() { cibw numpy 2.5.5 "CIBW_CONFIG_SETTINGS_ANDROID='setup-args=-Dallow-noblas=true' MESONFLAGS=-Dallow-noblas=true"; }
+numpy() { cibw numpy 2.5.5 "setup-args=-Dallow-noblas=true setup-args=-Dblas=none setup-args=-Dlapack=none setup-args=--cross-file=$repo/deps/numpy-android.ini"; }   # uses NumPy's built-in lapack_lite
 psycopg2() {
   local s=$work/build/psycopg2; "$repo/scripts/sdist.py" psycopg2 2.9.13 "$dl"
   rm -rf "$s"; mkdir -p "$s" "$out/psycopg2"; tar -xzf "$dl/psycopg2-2.9.13.tar.gz" -C "$s" --strip-components=1
+  local src=(); for f in "$s"/psycopg/*.c; do case $f in */typecast_*) ;; *) src+=("$f");; esac; done   # typecast.c includes those
   "$bin/aarch64-linux-android$ANDROID_MIN_API-clang" -shared -fPIC -O2 -DNDEBUG -DPSYCOPG_VERSION='"2.9.13 (dt dec pq3 ext lo64)"' \
-    -DPG_VERSION_NUM=180004 -DHAVE_LO64=1 -I"$py/include/python$pv" -I"$deps/include" -I"$deps/include/postgresql/server" "$s"/psycopg/*.c \
+    -DPG_VERSION_NUM=180004 -DHAVE_LO64=1 -I"$s" -I"$py/include/python$pv" -I"$deps/include" -I"$deps/include/postgresql/server" "${src[@]}" \
     -L"$py/lib" -lpython$pv -L"$deps/lib" -lpq -Wl,-z,max-page-size=16384 -Wl,--no-undefined -o "$out/psycopg2/_psycopg$suffix"
   cp "$s"/lib/*.py "$out/psycopg2/"
 }
