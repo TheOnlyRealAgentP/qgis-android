@@ -19,6 +19,8 @@ python3 "$repo/scripts/collect.py" "$work" "$v" "$col"
 
 rm -rf "$app" "$app-src"; mkdir -p "$app/libs/$ANDROID_ABI"; cp -r "$repo/android" "$app-src"
 sed -i "s|@APP_ID@|$id|; s|@APP_NAME@|$name|" "$app-src/AndroidManifest.xml" "$app-src/res/values/strings.xml"
+# the generated R class takes the application id, which the LTS app does not share with the Java package
+[ "$id" = "$APP_ID" ] || sed -i "s|^package .*;|&\nimport $id.R;|" "$app-src/src/io/github/theonlyrealagentp/qtabgis/SetupActivity.java"
 cp "$col/libs/$ANDROID_ABI/libqgis_$ANDROID_ABI.so" "$app/libs/$ANDROID_ABI/"
 python3 - "$app-settings.json" <<PY
 import json, sys
