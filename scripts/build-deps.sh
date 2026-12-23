@@ -11,6 +11,7 @@ ov=$work/build/overlay-ports; mkdir -p "$ov"  # QField's Android fixes, without 
 for p in arrow exiv2 expat geos libiconv libpq libspatialindex libspatialite pcre2 poppler snappy sqlite3 thrift tiff; do
   ln -sfn "$work/upstream/QField/vcpkg/ports/$p" "$ov/$p"
 done
+for p in "$repo"/deps/ports/*/; do ln -sfn "${p%/}" "$ov/$(basename "$p")"; done   # our own fixes win
 exec nice -n 10 "$work/tools/vcpkg/vcpkg" install --triplet arm64-android-qgis --host-triplet x64-linux \
   --x-manifest-root="$repo/deps" --x-install-root="$work/build/deps" \
   --overlay-triplets="$repo/deps/triplets" --overlay-ports="$ov" "$@"

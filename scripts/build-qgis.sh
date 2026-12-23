@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Patch, configure and compile QGIS desktop for Android.
+# Usage: build-qgis.sh current|lts [patch|configure|build]     (default: all three)
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd); work=${GIS_WORK:-$(dirname "$repo")}
+. "$repo/versions.env"
+case $1 in current) v=$QGIS_CURRENT;; lts) v=$QGIS_LTS;; *) echo "current or lts?"; exit 2;; esac
+step=${2:-all}
+export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}
+export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION PATH="$work/tools/env/bin:$PATH"
+src=$work/src/qgis-$v bld=$work/build/qgis-$v out=$work/build/qgis-$v-install
+qt=$work/qt/$QT_VERSION/android_arm64_v8a deps=$work/build/deps/arm64-android-qgis
+libs=$work/build/qtlibs py=$work/build/python-android/prefix host=$work/tools/hostpy pv=${PYTHON_VERSION%.*}
+
+if [ "$step" = patch ] || [ "$step" = all ]; then
+  for p in "$repo"/patches/common/*.patch "$repo/patches/qgis-${v%.*}"/*.patch; do
+    [ -e "$p" ] || continue
+    if patch -p1 -R --dry-run -s -f -d "$src" < "$p" >/dev/null 2>&1; then continue; fi    # already applied
+    echo "patch $(basename "$p")"; patch -p1 -f -d "$src" < "$p"
+  done
+fi
+
+if [ "$step" = configure ] || [ "$step" = all ]; then
+  extra=(); case $v in 3.*) extra+=(-DBUILD_WITH_QT6=ON);; esac
+  "$qt/bin/qt-cmake" -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$out" \
+    -DQT_HOST_PATH="$work/qt/$QT_VERSION/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+    -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM="android-$ANDROID_MIN_API" \
+    -DCMAKE_PREFIX_PATH="$libs;$deps" -DCMAKE_FIND_ROOT_PATH="$libs;$deps;$qt" \
+    -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-z,max-page-size=16384 \
+    -DPKG_CONFIG_EXECUTABLE="$work/tools/env/bin/pkg-config" -DFLEX_EXECUTABLE=/usr/bin/flex -DBISON_EXECUTABLE=/usr/bin/bison \
+    -DPython_EXECUTABLE="$host/bin/python" -DPython_INCLUDE_DIR="$py/include/python$pv" -DPython_LIBRARY="$py/lib/libpython$pv.so" \
+    -DSIP_BUILD_EXECUTABLE="$host/bin/sip-build" -DQMAKE_EXECUTABLE="$qt/bin/qmake" \
+    -DNATIVE_CRSSYNC_BIN=/usr/bin/true -DENABLE_TESTS=OFF -DUSE_CCACHE=OFF -DUSE_OPENCL=OFF \
+    -DWITH_DESKTOP=ON -DWITH_GUI=ON -DWITH_3D=ON -DWITH_PYTHON=ON -DWITH_BINDINGS=ON -DWITH_PDAL=ON -DWITH_EPT=ON -DWITH_COPC=ON \
+    -DWITH_DRACO=ON -DWITH_SPATIALITE=ON -DWITH_POSTGRESQL=ON -DWITH_AUTH=ON -DWITH_QTPRINTER=ON -DWITH_QTSERIALPORT=ON \
+    -DWITH_QTPOSITIONING=ON -DWITH_QGIS_PROCESS=ON -DWITH_INTERNAL_QWT=ON -DWITH_QTWEBENGINE=OFF -DWITH_GRASS8=OFF -DWITH_GRASS7=OFF \
+    "${extra[@]}"
+fi
+
+if [ "$step" = build ] || [ "$step" = all ]; then
+  nice -n 10 cmake --build "$bld" -j "${JOBS:-8}" -- -k 0
+  cmake --install "$bld" >/dev/null && echo "OK qgis $v"
+fi

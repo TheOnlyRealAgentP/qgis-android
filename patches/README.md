@@ -1,0 +1,5 @@
+Applied in name order: `common/` to both versions, then the folder for that version.
+
+`common/0001`, `qgis-4.4/0001` and `qgis-4.4/0002` come from QField (GPL-2.0-or-later, OPENGIS.ch).
+QField's `processing.patch` is left out on purpose: it removes three Processing tools
+(snap geometries, B3DM to glTF, glTF to vector) that desktop QGIS has.
