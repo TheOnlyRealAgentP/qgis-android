@@ -5,6 +5,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd); work=${GIS_WORK:-$(dirname "$repo")}
 . "$repo/versions.env"
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/$NDK_VERSION}
 export PATH="$work/tools/env/bin:$PATH" VCPKG_DISABLE_METRICS=1
+unset CONDA_PREFIX    # GDAL looks for zstd differently inside Conda
 export VCPKG_MAX_CONCURRENCY=${JOBS:-10}      # leaves the desktop usable on 16 threads
 export VCPKG_DEFAULT_BINARY_CACHE=$work/cache/vcpkg; mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
 ov=$work/build/overlay-ports; mkdir -p "$ov"  # QField's Android fixes, without its Qt ports

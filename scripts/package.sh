@@ -38,8 +38,24 @@ json.dump({
 }, open(sys.argv[1], "w"), indent=2)
 PY
 "$work/qt/$QT_VERSION/gcc_64/bin/androiddeployqt" --input "$app-settings.json" --output "$app" \
-  --android-platform "android-$ANDROID_COMPILE_API" --jdk "$JAVA_HOME" --gradle --release --no-build
+  --android-platform "android-$ANDROID_COMPILE_API" --jdk "$JAVA_HOME" --gradle --release --aux-mode
 cp -f "$col/libs/$ANDROID_ABI"/*.so "$app/libs/$ANDROID_ABI/"
+# --aux-mode stops before the Gradle files, so add Qt's own
+cp -r "$qt/src/3rdparty/gradle/." "$app/"; sed -i '/@EXTRA_PROPERTIES@/d' "$app/gradle.properties"
+cat >> "$app/gradle.properties" <<PROPS
+androidPackageName=$id
+androidCompileSdkVersion=android-$ANDROID_COMPILE_API
+androidBuildToolsVersion=$BUILD_TOOLS
+androidNdkVersion=$NDK_VERSION
+qtAndroidDir=$qt/src/android/java
+qtMinSdkVersion=$ANDROID_MIN_API
+qtTargetSdkVersion=$ANDROID_TARGET_API
+qtTargetAbiList=$ANDROID_ABI
+qtGradlePluginType=com.android.application
+legacyPackaging=true
+buildDir=build
+PROPS
+echo "sdk.dir=$ANDROID_SDK_ROOT" > "$app/local.properties"
 mkdir -p "$app/assets"; cp "$col"/assets/* "$app/assets/"
 
 # Your own signing key: made once, kept outside the repository. Losing it means never updating the app again.

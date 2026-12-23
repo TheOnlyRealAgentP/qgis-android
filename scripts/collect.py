@@ -128,9 +128,8 @@ shutil.copytree(site, std / 'site-packages', dirs_exist_ok=True, ignore=IGN)
 extra = work / 'build/python-pure'
 if extra.exists():
     shutil.copytree(extra, std / 'site-packages', dirs_exist_ok=True, ignore=IGN)
-ca = next((work / 'tools/hostpy').glob('lib/python3*/site-packages/pip/_vendor/certifi/cacert.pem'))
 (data / 'share/ssl').mkdir(parents=True)
-shutil.copy2(ca, data / 'share/ssl/cacert.pem')
+shutil.copy2(extra / 'certifi/cacert.pem', data / 'share/ssl/cacert.pem')
 
 modules = [p for p in data.rglob('*.so') if is_elf(p)]
 for m in modules:
