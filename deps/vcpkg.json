@@ -1,0 +1,29 @@
+{
+  "name": "qgis-android-deps",
+  "version-string": "1",
+  "description": "Everything QGIS desktop needs on Android except Qt, which comes prebuilt from qt.io",
+  "dependencies": [
+    "draco",
+    { "name": "exiv2", "features": ["bmff", "png", "xmp"] },
+    "expat",
+    { "name": "gdal", "default-features": false,
+      "features": ["curl", "expat", "freexl", "geos", "gif", "hdf5", "iconv", "jpeg", "lerc", "libaec", "libkml", "libspatialite",
+                   "libxml2", "lzma", "netcdf", "openjpeg", "openssl", "parquet", "pcre2", "png", "poppler", "postgresql",
+                   "qhull", "sqlite3", "tools", "webp", "zstd"] },
+    "geos",
+    "gsl",
+    { "name": "libpq", "default-features": false, "features": ["lz4", "openssl", "zlib"] },
+    "libspatialindex",
+    { "name": "libspatialite", "default-features": false, "features": ["freexl", "gcp", "rttopo"] },
+    "libzip",
+    "nlohmann-json",
+    "openssl",
+    "pdal",
+    { "name": "proj", "features": ["net", "tiff"] },
+    "protobuf",
+    { "name": "protobuf", "host": true },
+    { "name": "python3", "default-features": false, "features": ["extensions"] },
+    "sqlite3",
+    "zstd"
+  ]
+}
