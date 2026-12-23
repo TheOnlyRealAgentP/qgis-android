@@ -1,6 +1,6 @@
 --- a/src/app/main.cpp
 +++ b/src/app/main.cpp
-@@ -1053,6 +1053,12 @@
+@@ -951,6 +951,14 @@
    QCoreApplication::setApplicationName( QgsApplication::QGIS_APPLICATION_NAME );
    QCoreApplication::setAttribute( Qt::AA_DontShowIconsInMenus, false );
  
@@ -8,8 +8,10 @@
 +  // The Android document picker returns content:// links, which GDAL and OGR can't open.
 +  // Qt's own dialogs show real folders, as on the desktop.
 +  QCoreApplication::setAttribute( Qt::AA_DontUseNativeDialogs, true );
++  // Keep the menu bar in the window instead of behind Android's three-dot button.
++  QCoreApplication::setAttribute( Qt::AA_DontUseNativeMenuBar, true );
 +#endif
 +
-   // Initialize the default surface format for all
-   // QWindow and QWindow derived components
- #if !defined( QT_NO_OPENGL )
+   // this is implicit in Qt 6 now
+ #if QT_VERSION < QT_VERSION_CHECK( 6, 0, 0 )
+   QCoreApplication::setAttribute( Qt::AA_DisableWindowContextHelpButton, true );

@@ -36,6 +36,7 @@ if [ "$step" = configure ] || [ "$step" = all ]; then
     -DPKG_CONFIG_EXECUTABLE="$work/tools/env/bin/pkg-config" -DFLEX_EXECUTABLE=/usr/bin/flex -DBISON_EXECUTABLE=/usr/bin/bison \
     -DPython_CROSSCOMPILING_EMULATOR=/usr/bin/env -DPython_EXECUTABLE="$host/bin/python" -DPython_INCLUDE_DIR="$py/include/python$pv" -DPython_LIBRARY="$py/lib/libpython$pv.so" \
     -DSIP_BUILD_EXECUTABLE="$host/bin/sip-build" -DQMAKE_EXECUTABLE="$qt/bin/qmake" \
+    -DProtobuf_PROTOC_EXECUTABLE="$work/build/deps/x64-linux/tools/protobuf/protoc" \
     -DNATIVE_CRSSYNC_BIN=/usr/bin/true -DENABLE_TESTS=OFF -DUSE_CCACHE=OFF -DUSE_OPENCL=OFF \
     -DWITH_DESKTOP=ON -DWITH_GUI=ON -DWITH_3D=ON -DWITH_PYTHON=ON -DWITH_BINDINGS=ON -DWITH_PDAL=ON -DWITH_EPT=ON -DWITH_COPC=ON \
     -DWITH_DRACO=ON -DWITH_SPATIALITE=ON -DWITH_POSTGRESQL=ON -DWITH_AUTH=ON -DWITH_QTPRINTER=ON -DWITH_QTSERIALPORT=ON \

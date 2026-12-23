@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-package io.github.theonlyrealagentp.deskgis;
+package io.github.theonlyrealagentp.qtabgis;
 
 import android.content.Context;
 import android.system.ErrnoException;

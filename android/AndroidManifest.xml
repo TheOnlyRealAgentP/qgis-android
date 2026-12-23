@@ -31,7 +31,7 @@
         android:enableOnBackInvokedCallback="false">
 
         <activity
-            android:name="io.github.theonlyrealagentp.deskgis.SetupActivity"
+            android:name="io.github.theonlyrealagentp.qtabgis.SetupActivity"
             android:theme="@style/SetupTheme"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|density|keyboard|keyboardHidden"
             android:exported="true">
@@ -42,7 +42,8 @@
         </activity>
 
         <activity
-            android:name="io.github.theonlyrealagentp.deskgis.DesktopActivity"
+            android:name="io.github.theonlyrealagentp.qtabgis.DesktopActivity"
+            android:theme="@style/DesktopTheme"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
             android:launchMode="singleTask"
             android:resizeableActivity="true"

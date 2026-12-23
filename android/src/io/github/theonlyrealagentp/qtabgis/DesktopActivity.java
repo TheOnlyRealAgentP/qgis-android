@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-package io.github.theonlyrealagentp.deskgis;
+package io.github.theonlyrealagentp.qtabgis;
 
+import android.graphics.Insets;
+import android.os.Build;
 import android.os.Bundle;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
+import android.view.View;
+import android.view.WindowInsets;
 
 import org.qtproject.qt.android.bindings.QtActivity;
 
@@ -30,10 +34,23 @@ public class DesktopActivity extends QtActivity {
             set("TMPDIR", getCacheDir().getPath());
             set("PATH", prefix + "/bin:" + System.getenv("PATH"));   // Processing starts GDAL's tools from here
             set("LD_LIBRARY_PATH", libs);                            // ... and they need the app's libraries
+            set("QT_ANDROID_ENABLE_RIGHT_MOUSE_FROM_LONG_PRESS", "1");   // a long press opens the right-click menus
         } catch (IOException | ErrnoException e) {
-            Log.e("DeskGIS", "start-up", e);
+            Log.e("qTabGIS", "start-up", e);
         }
         super.onCreate(state);
+        findViewById(android.R.id.content).setOnApplyWindowInsetsListener(DesktopActivity::fit);
+    }
+
+    /** Android draws apps behind its own bars; a desktop window has to fit between them and above the keyboard. */
+    private static WindowInsets fit(View v, WindowInsets w) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets i = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        }
+        v.setPadding(w.getSystemWindowInsetLeft(), w.getSystemWindowInsetTop(), w.getSystemWindowInsetRight(), w.getSystemWindowInsetBottom());
+        return w.consumeSystemWindowInsets();
     }
 
     private static void set(String name, String value) throws ErrnoException { Os.setenv(name, value, true); }

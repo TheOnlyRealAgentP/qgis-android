@@ -67,7 +67,7 @@ lxml() {   # OWSLib, and so MetaSearch, reads XML with it
   done
 }
 osgeo() {  # GDAL's own Python module; the release tarball carries the generated wrappers
-  local v; v=$(sed -n 's/^#define GDAL_RELEASE_NAME *"\(.*\)"/\1/p' "$deps/include/gdal_version.h")
+  local v; v=$(sed -n 's/^#[ ]*define GDAL_RELEASE_NAME *"\(.*\)"/\1/p' "$deps/include/gdal_version.h")
   local s=$work/build/osgeo; "$repo/scripts/sdist.py" gdal "$v" "$dl"
   rm -rf "$s"; mkdir -p "$s" "$out/osgeo"; tar -xzf "$dl/gdal-$v.tar.gz" -C "$s" --strip-components=1
   local np; np=$out/numpy/_core/include
