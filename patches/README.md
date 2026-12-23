@@ -9,3 +9,5 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 `0005` removes an old Android workaround that ignored a layer's text encoding when reading field names.
 
 `0006` stops Android from asking for the desktop Linux services (D-Bus notifications, file manager). Qt counts Android as Linux, but that class is not built for it.
+
+`0007` takes the OpenGL ES header in the 3D code; the clip-plane limit has the same number under another name there.
