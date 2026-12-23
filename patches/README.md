@@ -7,3 +7,5 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 `common/0004` turns off a dummy X11 method in the Python bindings; Android's Qt has no `XEvent`.
 
 `0005` removes an old Android workaround that ignored a layer's text encoding when reading field names.
+
+`0006` stops Android from asking for the desktop Linux services (D-Bus notifications, file manager). Qt counts Android as Linux, but that class is not built for it.
