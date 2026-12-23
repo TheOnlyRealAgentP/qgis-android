@@ -13,3 +13,5 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 `0007` takes the OpenGL ES header in the 3D code; the clip-plane limit has the same number under another name there.
 
 `0008` keeps the plugin folder Qt sets up on Android. The desktop code rebuilds that list from a path on the build computer.
+
+`0009` (LTS only) brings two later upstream changes back: owned pointers returned to Python are marked movable, which current sip requires, and a flag is printed as a number, which Qt 6.11 requires.

@@ -1,0 +1,57 @@
+diff -ru a/python/PyQt6/core/conversions.sip b/python/PyQt6/core/conversions.sip
+--- a/python/PyQt6/core/conversions.sip	2026-12-23 12:57:04.094931153 -0700
++++ b/python/PyQt6/core/conversions.sip	2026-12-23 12:57:04.111117049 -0700
+@@ -1243,20 +1243,37 @@
+ };
+ 
+ template <TYPE>
+-%MappedType std::unique_ptr< TYPE > /NoRelease,AllowNone,TypeHint="Optional[TYPE]",TypeHintValue="TYPE"/
++%MappedType std::unique_ptr<TYPE> /Movable,NoRelease,AllowNone,TypeHint="Optional[TYPE]",TypeHintValue="TYPE"/
+ {
+ %TypeHeaderCode
+ #include <memory>
++#include <utility>      // For std::move().
+ %End
+ 
+ %ConvertFromTypeCode
+-    const sipTypeDef *sip_type = sipFindType("TYPE*");
+-    return sipConvertFromNewType(sipCpp->release(), sip_type, NULL);
++  const sipTypeDef *sip_type = sipFindType("TYPE*");
++  return sipConvertFromNewType(sipCpp->release(), sip_type, NULL);
+ %End
+ 
+ %ConvertToTypeCode
+-    // only one way for now...
++  const sipTypeDef *sip_type = sipFindType("TYPE");
++
++  if (sipIsErr == NULL)
++    return sipCanConvertToType(sipPy, sip_type, 0);
++
++  if (sipPy == Py_None)
++    return 1;
++
++  int state;
++  TYPE *type_ = reinterpret_cast<TYPE *>(sipConvertToType(sipPy, sip_type, sipTransferObj, 0, &state, sipIsErr));
++
++  sipReleaseType(type_, sip_type, state);
++
++  if (*sipIsErr)
+     return 0;
++
++  *sipCppPtr = new std::unique_ptr<TYPE>(type_);
++  return sipGetState(sipTransferObj);
+ %End
+ };
+ 
+diff -ru a/src/core/qgssnappingutils.cpp b/src/core/qgssnappingutils.cpp
+--- a/src/core/qgssnappingutils.cpp	2026-12-23 12:57:04.096055842 -0700
++++ b/src/core/qgssnappingutils.cpp	2026-12-23 12:57:04.111204893 -0700
+@@ -646,7 +646,7 @@
+     msg += QString( "layer : %1\n"
+                     "config: %2   tolerance %3 %4\n" )
+            .arg( layer.layer->name() )
+-           .arg( layer.type ).arg( layer.tolerance ).arg( static_cast<int>( layer.unit ) );
++           .arg( static_cast<int>( layer.type ) ).arg( layer.tolerance ).arg( static_cast<int>( layer.unit ) );
+ 
+     if ( mStrategy == IndexAlwaysFull || mStrategy == IndexHybrid || mStrategy == IndexExtent )
+     {
