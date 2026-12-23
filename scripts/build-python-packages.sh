@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Python packages that desktop QGIS installs alongside itself. Usage: build-python-packages.sh pure|numpy|psycopg2|osgeo ...
+# Python packages that desktop QGIS installs alongside itself. Usage: build-python-packages.sh pure|numpy|psycopg2|yaml|lxml|osgeo ...
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd); work=${GIS_WORK:-$(dirname "$repo")}
 . "$repo/versions.env"
@@ -28,6 +28,10 @@ cibw() {   # sdist name, version, build settings
      CIBW_CONFIG_SETTINGS_ANDROID="$3" CIBW_ENVIRONMENT_ANDROID="LDFLAGS='-Wl,-z,max-page-size=16384'" \
      nice -n 10 "$host/bin/python" -m cibuildwheel --platform android --archs arm64_v8a --output-dir "$d/dist" .)
   "$host/bin/python" -m zipfile -e "$d"/dist/*.whl "$out"
+  # Everything in the app must share one C++ runtime, so point these at it instead of the wheel's private copy.
+  local f; for f in "$out/$1.libs"/libc++_shared-*.so; do
+    find "$out/$1" -name '*.so' -exec "$work/tools/env/bin/patchelf" --replace-needed "$(basename "$f")" libc++_shared.so {} +; done
+  rm -rf "$out/$1.libs"
 }
 numpy() { cibw numpy 2.5.5 "setup-args=-Dallow-noblas=true setup-args=-Dblas=none setup-args=-Dlapack=none setup-args=--cross-file=$repo/deps/numpy-android.ini"; }   # uses NumPy's built-in lapack_lite
 psycopg2() {
@@ -38,6 +42,29 @@ psycopg2() {
     -DPG_VERSION_NUM=180004 -DHAVE_LO64=1 -I"$s" -I"$py/include/python$pv" -I"$deps/include" -I"$deps/include/postgresql/server" "${src[@]}" \
     -L"$py/lib" -lpython$pv -L"$deps/lib" -lpq -Wl,-z,max-page-size=16384 -Wl,--no-undefined -o "$out/psycopg2/_psycopg$suffix"
   cp "$s"/lib/*.py "$out/psycopg2/"
+}
+yaml() {   # its optional C half only makes it faster
+  local s=$work/build/pyyaml; "$repo/scripts/sdist.py" pyyaml 6.0.5 "$dl"
+  rm -rf "$s"; mkdir -p "$s"; tar -xzf "$dl/pyyaml-6.0.5.tar.gz" -C "$s" --strip-components=1; cp -r "$s/lib/yaml" "$out/"
+}
+lxml() {   # OWSLib, and so MetaSearch, reads XML with it
+  local s=$work/build/lxml x=$work/build/libxslt v=1.1.45 u=https://download.gnome.org/sources/libxslt/1.1; mkdir -p "$x"
+  "$repo/scripts/fetch.sh" "$u/libxslt-$v.tar.xz" "$dl/libxslt-$v.tar.xz"; "$repo/scripts/fetch.sh" "$u/libxslt-$v.sha256sum" "$dl/libxslt-$v.sha256sum"
+  (cd "$dl" && grep "libxslt-$v.tar.xz" "libxslt-$v.sha256sum" | sha256sum -c --quiet -)
+  rm -rf "$x/src" "$x/build"; mkdir "$x/src"; tar -xJf "$dl/libxslt-$v.tar.xz" -C "$x/src" --strip-components=1
+  "$work/tools/env/bin/cmake" -S "$x/src" -B "$x/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$work/tools/env/bin/ninja" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$HOME/Android/Sdk/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ANDROID_ABI" \
+    -DANDROID_PLATFORM="android-$ANDROID_MIN_API" -DCMAKE_FIND_ROOT_PATH="$deps" -DCMAKE_PREFIX_PATH="$deps" -DCMAKE_INSTALL_PREFIX="$x/out" \
+    -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DLIBXSLT_WITH_PYTHON=OFF -DLIBXSLT_WITH_TESTS=OFF -DLIBXSLT_WITH_PROGRAMS=OFF
+  nice -n 10 "$work/tools/env/bin/cmake" --build "$x/build" -j 6; "$work/tools/env/bin/cmake" --install "$x/build" > /dev/null
+  "$repo/scripts/sdist.py" lxml 6.2.1 "$dl"; rm -rf "$s"; mkdir -p "$s"; tar -xzf "$dl/lxml-6.2.1.tar.gz" -C "$s" --strip-components=1
+  mkdir -p "$out/lxml"; (cd "$s/src/lxml" && find . -name '*.py' -o -name '*.rng' -o -name '*.xsl' | cpio -pdm --quiet "$out/lxml")
+  local m; for m in etree objectify sax builder _elementpath html/diff html/_difflib; do
+    "$bin/aarch64-linux-android$ANDROID_MIN_API-clang" -shared -fPIC -O2 -DNDEBUG -w -DCYTHON_CLINE_IN_TRACEBACK=0 -I"$py/include/python$pv" \
+      -I"$s/src" -I"$s/src/lxml/includes" -I"$x/out/include" -I"$deps/include/libxml2" -I"$deps/include" "$s/src/lxml/$m.c" \
+      -L"$x/out/lib" -lexslt -lxslt -L"$deps/lib" -lxml2 -L"$py/lib" -lpython$pv -lm -Wl,-z,max-page-size=16384 -Wl,--no-undefined \
+      -o "$out/lxml/$m$suffix"
+  done
 }
 osgeo() {  # GDAL's own Python module; the release tarball carries the generated wrappers
   local v; v=$(sed -n 's/^#define GDAL_RELEASE_NAME *"\(.*\)"/\1/p' "$deps/include/gdal_version.h")
