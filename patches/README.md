@@ -5,3 +5,5 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 (snap geometries, B3DM to glTF, glTF to vector) that desktop QGIS has.
 
 `common/0004` turns off a dummy X11 method in the Python bindings; Android's Qt has no `XEvent`.
+
+`0005` removes an old Android workaround that ignored a layer's text encoding when reading field names.

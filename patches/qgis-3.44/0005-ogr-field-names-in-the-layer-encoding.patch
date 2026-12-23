@@ -1,0 +1,27 @@
+--- a/src/core/providers/ogr/qgsogrprovider.cpp
++++ b/src/core/providers/ogr/qgsogrprovider.cpp
+@@ -1015,12 +1015,7 @@
+       }
+     }
+ 
+-    //TODO: fix this hack
+-#ifdef ANDROID
+-    QString name = OGR_Fld_GetNameRef( fldDef );
+-#else
+     QString name = textEncoding()->toUnicode( OGR_Fld_GetNameRef( fldDef ) );
+-#endif
+ 
+     if ( mAttributeFields.indexFromName( name ) != -1 )
+     {
+@@ -1046,11 +1041,7 @@
+     QgsField newField = QgsField(
+                           name,
+                           varType,
+-#ifdef ANDROID
+-                          typeName,
+-#else
+                           textEncoding()->toUnicode( typeName.toStdString().c_str() ),
+-#endif
+                           width, prec, QString(), varSubType
+                         );
+ 
