@@ -24,19 +24,22 @@ if [ "$step" = patch ] || [ "$step" = all ]; then
 fi
 
 if [ "$step" = configure ] || [ "$step" = all ]; then
-  extra=(); case $v in 3.*) extra+=(-DBUILD_WITH_QT6=ON);; esac
+  # sip has to read the Android PyQt6 description, not the laptop's, which has X11 and Wayland parts
+  hb=$(echo "$host"/lib/python$pv/site-packages/PyQt6)/bindings
+  [ -e "$hb.host" ] || mv "$hb" "$hb.host"; rm -rf "$hb"; cp -r "$work/build/python-site/PyQt6/bindings" "$hb"
+  extra=(); case $v in 3.*) extra+=(-DBUILD_WITH_QT6=ON -DWITH_QTWEBKIT=OFF);; esac
   "$qt/bin/qt-cmake" -S "$src" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$out" \
     -DQT_HOST_PATH="$work/qt/$QT_VERSION/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
     -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM="android-$ANDROID_MIN_API" \
     -DCMAKE_PREFIX_PATH="$libs;$deps" -DCMAKE_FIND_ROOT_PATH="$libs;$deps;$qt" \
     -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-z,max-page-size=16384 \
     -DPKG_CONFIG_EXECUTABLE="$work/tools/env/bin/pkg-config" -DFLEX_EXECUTABLE=/usr/bin/flex -DBISON_EXECUTABLE=/usr/bin/bison \
-    -DPython_EXECUTABLE="$host/bin/python" -DPython_INCLUDE_DIR="$py/include/python$pv" -DPython_LIBRARY="$py/lib/libpython$pv.so" \
+    -DPython_CROSSCOMPILING_EMULATOR=/usr/bin/env -DPython_EXECUTABLE="$host/bin/python" -DPython_INCLUDE_DIR="$py/include/python$pv" -DPython_LIBRARY="$py/lib/libpython$pv.so" \
     -DSIP_BUILD_EXECUTABLE="$host/bin/sip-build" -DQMAKE_EXECUTABLE="$qt/bin/qmake" \
     -DNATIVE_CRSSYNC_BIN=/usr/bin/true -DENABLE_TESTS=OFF -DUSE_CCACHE=OFF -DUSE_OPENCL=OFF \
     -DWITH_DESKTOP=ON -DWITH_GUI=ON -DWITH_3D=ON -DWITH_PYTHON=ON -DWITH_BINDINGS=ON -DWITH_PDAL=ON -DWITH_EPT=ON -DWITH_COPC=ON \
     -DWITH_DRACO=ON -DWITH_SPATIALITE=ON -DWITH_POSTGRESQL=ON -DWITH_AUTH=ON -DWITH_QTPRINTER=ON -DWITH_QTSERIALPORT=ON \
-    -DWITH_QTPOSITIONING=ON -DWITH_QGIS_PROCESS=ON -DWITH_INTERNAL_QWT=ON -DWITH_QTWEBENGINE=OFF -DWITH_GRASS8=OFF -DWITH_GRASS7=OFF \
+    -DWITH_QTPOSITIONING=ON -DWITH_QGIS_PROCESS=ON -DWITH_INTERNAL_QWT=ON -DWITH_QTWEBENGINE=OFF -DWITH_GRASS8=OFF -DWITH_GRASS7=OFF -DWITH_WAYLAND=OFF \
     "${extra[@]}"
 fi
 

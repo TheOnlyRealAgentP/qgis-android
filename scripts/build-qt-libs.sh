@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Qt add-on libraries QGIS needs, against the prebuilt Qt for Android.
-# Usage: build-qt-libs.sh qtkeychain|qscintilla|qca ...
+# Usage: build-qt-libs.sh qtkeychain|qscintilla|qca|qwt ...
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd); work=${GIS_WORK:-$(dirname "$repo")}
 . "$repo/versions.env"
@@ -45,5 +45,9 @@ qca() {
   # The OpenSSL plugin is compiled in: Android can't discover it as a loose plugin file.
   cm "$bld/qca-2.3.10-src" "$bld/qca" -DBUILD_WITH_QT6=ON -DBUILD_TESTS=OFF -DBUILD_TOOLS=OFF -DBUILD_PLUGINS=ossl \
     -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DQCA_SUFFIX=OFF -DOPENSSL_ROOT_DIR="$deps"
+}
+qwt() {   # only the LTS needs it: the current QGIS carries this same Qwt inside its own source
+  local s=$work/src/qgis-$QGIS_CURRENT/external/qwt-6.3.0 b=$bld/qwt; mkdir -p "$b"
+  cp "$repo/deps/qwt/CMakeLists.txt" "$b/"; cm "$b" "$b/build" -DQWT_SOURCE="$s"
 }
 for t in "$@"; do "$t"; echo "OK $t"; done
