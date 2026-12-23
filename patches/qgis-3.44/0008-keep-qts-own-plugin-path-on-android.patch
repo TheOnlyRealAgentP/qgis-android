@@ -1,0 +1,11 @@
+--- a/src/app/main.cpp
++++ b/src/app/main.cpp
+@@ -1260,7 +1260,7 @@
+   // we need to be sure we can find the qt image plugins.
+   QCoreApplication::addLibraryPath( QApplication::applicationDirPath() + QDir::separator() + "qtplugins" );
+ #endif
+-#if defined( Q_OS_UNIX )
++#if defined( Q_OS_UNIX ) && !defined( Q_OS_ANDROID )
+   // Resulting libraryPaths has critical QGIS plugin paths first, then any Qt plugin paths, then
+   // any dev-defined paths (in app's qt.conf) and/or user-defined paths (QT_PLUGIN_PATH env var).
+   //

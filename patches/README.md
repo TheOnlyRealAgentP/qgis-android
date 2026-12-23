@@ -11,3 +11,5 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 `0006` stops Android from asking for the desktop Linux services (D-Bus notifications, file manager). Qt counts Android as Linux, but that class is not built for it.
 
 `0007` takes the OpenGL ES header in the 3D code; the clip-plane limit has the same number under another name there.
+
+`0008` keeps the plugin folder Qt sets up on Android. The desktop code rebuilds that list from a path on the build computer.
