@@ -22,7 +22,6 @@
     { "name": "proj", "features": ["net", "tiff"] },
     "protobuf",
     { "name": "protobuf", "host": true },
-    { "name": "python3", "default-features": false, "features": ["extensions"] },
     "sqlite3",
     "zstd"
   ]

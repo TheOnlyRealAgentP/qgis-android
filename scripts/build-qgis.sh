@@ -15,8 +15,11 @@ libs=$work/build/qtlibs py=$work/build/python-android/prefix host=$work/tools/ho
 if [ "$step" = patch ] || [ "$step" = all ]; then
   for p in "$repo"/patches/common/*.patch "$repo/patches/qgis-${v%.*}"/*.patch; do
     [ -e "$p" ] || continue
-    if patch -p1 -R --dry-run -s -f -d "$src" < "$p" >/dev/null 2>&1; then continue; fi    # already applied
-    echo "patch $(basename "$p")"; patch -p1 -f -d "$src" < "$p"
+    id="$(basename "$p") $(sha256sum < "$p" | cut -c1-16)"
+    grep -qxF "$id" "$src/.android-patches" 2>/dev/null && continue
+    if grep -q "^$(basename "$p") " "$src/.android-patches" 2>/dev/null; then
+      echo "$(basename "$p") changed since it was applied: unpack qgis-$v again"; exit 1; fi
+    echo "patch $(basename "$p")"; patch -p1 -f -F0 -d "$src" < "$p"; echo "$id" >> "$src/.android-patches"
   done
 fi
 

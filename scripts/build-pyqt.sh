@@ -26,6 +26,7 @@ open('pyproject.toml', 'w').write(s)
 PY
 args=(--qmake "$PYQT_QT/bin/qmake" --target-dir "$work/build/python-site" --build-dir "$src/build-android" --no-make
       --qmake-setting "LIBS += -L$py/lib -lpython$pv" --qmake-setting "QMAKE_LFLAGS += -Wl,-z,max-page-size=16384"
+      --qmake-setting "DEFINES += GL_RGBA8=0x8058"   # missing from Android's GLES 2 headers
       --qmake-setting "INCLUDEPATH += $work/build/qtlibs/include" --qmake-setting "LIBS += -L$work/build/qtlibs/lib")
 case $1 in pyqt6-6*) args+=(--confirm-license --no-designer-plugin --no-qml-plugin --no-dbus-python --no-tools --qt-shared
   --disable QtBluetooth --disable QtNfc --disable QtDesigner --disable QtHelp --disable QtDBus --disable QtRemoteObjects

@@ -1,0 +1,22 @@
+--- a/src/app/qgspluginregistry.cpp
++++ b/src/app/qgspluginregistry.cpp
+@@ -486,7 +486,7 @@
+ #if defined( Q_OS_WIN ) || defined( __CYGWIN__ )
+   QString pluginExt = "*.dll";
+ #elif ANDROID
+-  QString pluginExt = "*plugin.so";
++  QString pluginExt = "*plugin_*.so";
+ #else
+   const QString pluginExt = u"*.so"_s;
+ #endif
+--- a/src/gui/qgsproviderguiregistry.cpp
++++ b/src/gui/qgsproviderguiregistry.cpp
+@@ -164,7 +164,7 @@
+ #if defined( Q_OS_WIN ) || defined( __CYGWIN__ )
+   mLibraryDirectory.setNameFilters( QStringList( "*.dll" ) );
+ #elif defined( ANDROID )
+-  mLibraryDirectory.setNameFilters( QStringList( "*provider.so" ) );
++  mLibraryDirectory.setNameFilters( QStringList( "*provider_*.so" ) );
+ #else
+   mLibraryDirectory.setNameFilters( QStringList( u"*.so"_s ) );
+ #endif

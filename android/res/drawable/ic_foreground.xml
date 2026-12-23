@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Our own icon: three stacked map layers. Deliberately not the QGIS logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#E36414" android:pathData="M54,56 L82,70 L54,84 L26,70 Z" />
+    <path android:fillColor="#FB8B24" android:pathData="M54,42 L82,56 L54,70 L26,56 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M54,26 L82,40 L54,54 L26,40 Z" />
+</vector>
