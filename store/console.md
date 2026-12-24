@@ -10,7 +10,7 @@ Both apps get the same answers. Texts come from `listing/`, pictures from `graph
 | Privacy policy | `qtabgis/privacy.html` on the developer's website |
 | App access | All parts work without an account |
 | Ads | None |
-| Content rating | Reference, news or educational app. No violence, sexuality, language, drugs or gambling. No contact between users. No sharing of location with others. No purchases |
+| Content rating | Contact: the developer's public address. All Other App Types. Online content: **Yes** (QGIS news on the welcome page, plugin catalog), and in it no violence, sexuality, language or drugs. Everything else **No**. Result: all ages |
 | Target age | 18 and over. It is a professional tool, not aimed at children |
 | News, government, health, finance | None of them |
 | Advertising ID | Not used |
