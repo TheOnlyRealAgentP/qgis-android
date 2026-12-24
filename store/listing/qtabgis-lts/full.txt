@@ -28,5 +28,5 @@ YOUR FILES AND PRIVACY
 The app asks for access to files so you can open and save projects and data in your own folders, the way a desktop program does. You can say no and still use the app's own folder. Location is used only if you turn on the GPS panel. There are no accounts, ads or tracking, and the developer receives nothing.
 
 FREE SOFTWARE
-QGIS is made by the QGIS community and released under the GNU General Public License, version 2 or later. The added plugins are under the GNU AGPL, version 3 or later. You have the right to the source code of this app: see the developer contact on this page.
+QGIS is made by the QGIS community and released under the GNU General Public License, version 2 or later. The added plugins are under the GNU AGPL, version 3 or later. The complete source code of this app is at https://github.com/TheOnlyRealAgentP/qgis-android and that of the plugins at https://github.com/TheOnlyRealAgentP/qgis-hydrology-plugins
 QGIS is a trademark of QGIS.ORG. This app is independent of it.
