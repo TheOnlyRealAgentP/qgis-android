@@ -1,0 +1,24 @@
+--- a/src/app/main.cpp
++++ b/src/app/main.cpp
+@@ -972,6 +972,9 @@
+ #ifdef Q_OS_MAC
+   format.setVersion( 4, 1 ); //OpenGL is deprecated on MacOS, use last supported version
+   format.setProfile( QSurfaceFormat::CoreProfile );
++#elif defined( ANDROID )
++  format.setRenderableType( QSurfaceFormat::OpenGLES ); // Android has OpenGL ES, not desktop OpenGL
++  format.setVersion( 3, 2 );
+ #else
+   format.setVersion( 4, 3 );
+   format.setProfile( QSurfaceFormat::CompatibilityProfile ); // Chromium only supports core profile on mac
+--- a/src/3d/qgsoffscreen3dengine.cpp
++++ b/src/3d/qgsoffscreen3dengine.cpp
+@@ -91,6 +91,9 @@
+ #ifdef Q_OS_MAC
+     format.setVersion( 4, 1 ); //OpenGL is deprecated on MacOS, use last supported version
+     format.setProfile( QSurfaceFormat::CoreProfile );
++#elif defined( ANDROID )
++    format.setRenderableType( QSurfaceFormat::OpenGLES ); // Android has OpenGL ES, not desktop OpenGL
++    format.setVersion( 3, 2 );
+ #else
+     format.setVersion( 4, 3 );
+     format.setProfile( QSurfaceFormat::CoreProfile );

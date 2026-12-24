@@ -14,7 +14,11 @@ The QGIS source is not copied into this repository. `scripts/fetch-sources.sh` d
 official release, checks its SHA-256, and the small changes needed for Android are kept as
 patches in `patches/`. Exact versions of everything are in `versions.env`.
 
-**Status:** early work. Nothing here produces a working app yet.
+![QGIS 4.4.1 with an OpenStreetMap layer on a Galaxy Tab S11 Ultra](docs/images/qgis-4.4.1-openstreetmap-tablet.png)
+
+*QGIS 4.4.1 running natively on a Galaxy Tab S11 Ultra. A real screenshot, cropped to the app.*
+
+**Status:** QGIS 4.4.1 starts on the tablet, shows the full desktop and draws online maps. The LTS (3.44.17) builds and installs, but hasn't been tested on a device yet. The 3D view compiles but doesn't draw yet: its shaders are still for desktop OpenGL.
 
 ## License
 

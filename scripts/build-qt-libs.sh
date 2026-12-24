@@ -42,9 +42,16 @@ qscintilla() {
 qca() {
   [ -e "$deps/lib/libssl.so" ] || [ -e "$deps/lib/libssl.a" ] || { echo "qca needs OpenSSL from build-deps.sh first"; exit 1; }
   get qca-2.3.10 https://github.com/KDE/qca/archive/v2.3.10.tar.gz 21bbc483f78d8c6b99bf2a4375db6a1bcc8a1a16df01e2295dc6a5b43fa27ccbef39114ee33d456071f712a00aca0ab3bc1bf767df82333c2f98ea35f7d35b45
-  # The OpenSSL plugin is compiled in: Android can't discover it as a loose plugin file.
+  # Android can't discover the OpenSSL plugin as a loose file, so it goes inside libqca.so and registers itself.
+  # One shared library, not a static one: every QGIS library has to see the same QCA.
   cm "$bld/qca-2.3.10-src" "$bld/qca" -DBUILD_WITH_QT6=ON -DBUILD_TESTS=OFF -DBUILD_TOOLS=OFF -DBUILD_PLUGINS=ossl \
     -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DQCA_SUFFIX=OFF -DOPENSSL_ROOT_DIR="$deps"
+  printf '#include <QtPlugin>\nQ_IMPORT_PLUGIN(opensslPlugin)\n' > "$bld/qca/import.cpp"
+  "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-linux-android"$ANDROID_MIN_API" -std=c++17 -O2 \
+    -shared -fPIC -Wl,-soname,libqca.so -Wl,-z,max-page-size=16384 -Wl,--no-undefined -I"$qt/include" -I"$qt/include/QtCore" "$bld/qca/import.cpp" \
+    -Wl,--whole-archive "$out/lib/libqca.a" "$out/lib/qca/crypto/libqca-ossl.a" -Wl,--no-whole-archive \
+    -L"$qt/lib" -lQt6Core5Compat_"$ANDROID_ABI" -lQt6Core_"$ANDROID_ABI" -L"$deps/lib" -lssl -lcrypto -o "$out/lib/libqca.so"
+  rm "$out/lib/libqca.a"
 }
 qwt() {   # only the LTS needs it: the current QGIS carries this same Qwt inside its own source
   local s=$work/src/qgis-$QGIS_CURRENT/external/qwt-6.3.0 b=$bld/qwt; mkdir -p "$b"

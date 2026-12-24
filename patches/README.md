@@ -15,3 +15,5 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 `0008` keeps the plugin folder Qt sets up on Android. The desktop code rebuilds that list from a path on the build computer.
 
 `0009` (LTS only) brings two later upstream changes back: owned pointers returned to Python are marked movable, which current sip requires, and a flag is printed as a number, which Qt 6.11 requires.
+
+`0010` asks for OpenGL ES 3.2 on Android instead of desktop OpenGL 4.3. Android has no desktop OpenGL, so without this every window with a map or web view in it stays blank.
