@@ -1,0 +1,7 @@
+First test version: the QGIS 3.44.17 long-term desktop on Android.
+
+Please try: opening your own projects, moving around the map with two fingers, a print layout and its PDF export, the Processing toolbox, and the three hydrology plugins.
+
+Known gaps: no 3D map views, no web pages inside print layouts, no GRASS tools.
+
+Something wrong? Tell us your device, and what you tapped last.
