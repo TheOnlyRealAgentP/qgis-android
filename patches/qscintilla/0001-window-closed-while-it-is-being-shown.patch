@@ -1,0 +1,69 @@
+--- a/src/PlatQt.cpp
++++ b/src/PlatQt.cpp
+@@ -27,6 +27,7 @@
+ #include <qdatetime.h>
+ #include <qfont.h>
+ #include <qimage.h>
++#include <qlist.h>
+ #include <qpainter.h>
+ #include <qpixmap.h>
+ #include <qpolygon.h>
+@@ -701,6 +702,10 @@
+ {
+ }
+ 
++// Showing a window can deliver the next key press, and that one may close the same window again.  It then has to
++// stay alive until show() has returned.
++static QList<QWidget *> beingShown, closedMeanwhile;
++
+ void Window::Destroy()
+ {
+     QWidget *w = PWindow(wid);
+@@ -713,7 +718,11 @@
+         // dtor is called from one of the list's slots.  There are other ways
+         // around the problem but this is the simplest and doesn't seem to
+         // cause problems of its own.
+-        w->deleteLater();
++        if (beingShown.contains(w))
++            closedMeanwhile.append(w);
++        else
++            w->deleteLater();
++
+         wid = 0;
+     }
+ }
+@@ -744,6 +753,9 @@
+ 
+ void Window::SetPositionRelative(PRectangle rc, const Window *relativeTo)
+ {
++    if (!wid)
++        return;
++
+     QWidget *rel = PWindow(relativeTo->wid);
+     QPoint pos = rel->mapToGlobal(rel->pos());
+ 
+@@ -762,10 +774,21 @@
+ {
+     QWidget *w = PWindow(wid);
+ 
+-    if (show)
+-        w->show();
+-    else
++    if (!w)
++        return;
++
++    if (!show)
++    {
+         w->hide();
++        return;
++    }
++
++    beingShown.append(w);
++    w->show();
++    beingShown.removeOne(w);
++
++    if (!beingShown.contains(w) && closedMeanwhile.removeAll(w))
++        w->deleteLater();
+ }
+ 
+ void Window::InvalidateAll()

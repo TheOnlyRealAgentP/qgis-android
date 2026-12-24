@@ -6,7 +6,7 @@
    format.setProfile( QSurfaceFormat::CoreProfile );
 +#elif defined( ANDROID )
 +  format.setRenderableType( QSurfaceFormat::OpenGLES ); // Android has OpenGL ES, not desktop OpenGL
-+  format.setVersion( 3, 2 );
++  format.setVersion( 3, 0 ); // the least that works; drivers give the newest version they have
  #else
    format.setVersion( 4, 3 );
    format.setProfile( QSurfaceFormat::CompatibilityProfile ); // Chromium only supports core profile on mac

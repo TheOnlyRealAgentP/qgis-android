@@ -7,11 +7,12 @@ Output:
                versioned names (libecpg.so.6) are renamed and every reference to them updated.
   assets/      desktop.zip      share/, python/ : unpacked on first start by Install.java
                desktop.version  "id file-count", tells the app when to unpack again
-               desktop.tools    command-line programs, shipped as libtool_NAME.so
+               desktop.tools    command-line programs, shipped as libtool_NAME.so; NAME=PROGRAM is another name for one
   report.txt   what was collected and why
 """
 import hashlib
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -40,7 +41,11 @@ TOOLS = ('gdalwarp gdal_translate gdalbuildvrt gdaldem gdalinfo gdaladdo gdal_co
 QT_PLUGINS = ('platforms/*qtforandroid* imageformats/* iconengines/* sqldrivers/* tls/*openssl* tls/*certonly* networkinformation/* '
               'position/* multimedia/* styles/* sceneparsers/* geometryloaders/* renderers/* renderplugins/* generic/*').split()
 # Qt looks for OpenSSL under these names; the plain ones belong to Android's own, different library.
-RENAME = {'libssl.so': 'libssl_3.so', 'libcrypto.so': 'libcrypto_3.so', 'libqgis.so': 'libqgis_arm64-v8a.so'}
+RENAME = {
+    # Android has libraries of these names itself, built differently. A program started by the app (gdalwarp)
+    # would hand ours to the system's own libraries, and those then don't load.
+    **{f'lib{n}.so': f'lib{n}_app.so' for n in ('curl', 'jpeg', 'lz4', 'lzma', 'tinyxml2', 'xml2')},
+    'libssl.so': 'libssl_3.so', 'libcrypto.so': 'libcrypto_3.so', 'libqgis.so': 'libqgis_arm64-v8a.so'}
 report = []
 
 
@@ -64,7 +69,7 @@ def is_elf(p):
         return f.read(4) == b'\x7fELF'
 
 
-search = [inst / 'lib', work / 'build/qtlibs/lib', deps / 'lib', qt / 'lib', pyhome / 'lib',
+search = [inst / 'lib', work / 'build/qtlibs/lib', deps / 'lib', qt / 'lib', pyhome / 'lib', work / 'build/openblas/out/lib',
           ndk / 'sysroot/usr/lib/aarch64-linux-android']
 
 
@@ -105,10 +110,23 @@ for t in TOOLS:
         add(p, f'libtool_{t}.so', 'program'); tools.append(t)
     else:
         report.append(f'-- program not built: {t}')
+# python3, which also stands in for GDAL's Python tools (gdal_merge.py): see android/native/python3.c
+def compiled(source, target, *flags):
+    run(ndk / 'bin/aarch64-linux-android28-clang', '-O2', '-Wall', '-Wl,-z,max-page-size=16384', '-o', target,
+        Path(__file__).parent.parent / 'android/native' / source, *flags)
+    return target
+
+
+launcher = compiled('python3.c', out / 'python3', pyhome / 'lib/libpython3.14.so')
+add(launcher, 'libtool_python3.so', 'program'); tools.append('python3'); launcher.unlink()
+# passes the environment on to the translated program on Intel devices: see android/native/environment.c
+setter = compiled('environment.c', out / 'environment.so', '-shared')
+add(setter, 'libqtabgis_environment.so', 'start-up'); setter.unlink()
 # 3. Qt plugins, and OpenSSL, which Qt opens by name while running
 for pattern in QT_PLUGINS:
     for p in sorted((qt / 'plugins').glob(pattern + '.so' if pattern.endswith('*') else pattern)):
-        add(p, p.name, 'Qt plugin')
+        ours = work / 'build/qtlibs/plugins' / p.relative_to(qt / 'plugins')   # rebuilt with patches/qtbase
+        add(ours if ours.exists() else p, p.name, 'Qt plugin, patched' if ours.exists() else 'Qt plugin')
 for n in ('libssl.so', 'libcrypto.so'):
     add(find(n), plain(n), 'opened by Qt')
 # 4. Python itself, and what its own modules and PyQt need
@@ -128,8 +146,22 @@ shutil.copytree(site, std / 'site-packages', dirs_exist_ok=True, ignore=IGN)
 extra = work / 'build/python-pure'
 if extra.exists():
     shutil.copytree(extra, std / 'site-packages', dirs_exist_ok=True, ignore=IGN)
+for p in sorted((std / 'site-packages/osgeo_utils').glob('[a-z]*.py')):
+    tools += [f'{p.stem}=python3', f'{p.name}=python3']
 (data / 'share/ssl').mkdir(parents=True)
 shutil.copy2(extra / 'certifi/cacert.pem', data / 'share/ssl/cacert.pem')
+
+# Plugins that come with the app and start switched on. Optional: without them the app is plain QGIS.
+plugins = sorted((work / 'hydro-plugins/dist').glob('*.zip'))
+for p in plugins:
+    with zipfile.ZipFile(p) as z:
+        for n in z.namelist():
+            if '/bin/' not in n or '/bin/android-aarch64/' in n:
+                z.extract(n, data / 'share/qgis/python/plugins')
+    report.append(f'plugin {p.stem}')
+if plugins:
+    with open(data / 'share/qgis/resources/qgis_global_settings.ini', 'a') as f:
+        f.write('\n[PythonPlugins]\n' + ''.join(f'{p.stem}=true\n' for p in plugins))
 
 modules = [p for p in data.rglob('*.so') if is_elf(p)]
 for m in modules:
@@ -157,6 +189,23 @@ for p in sorted(libs.glob('*.so')):
         run(patchelf, '--set-soname', p.name, p)
 for p in list(libs.glob('*.so')) + modules:
     run(strip, '--strip-unneeded', p)
+
+# --- nothing about the computer it was built on
+# Compilers write the full name of source files into libraries (for error messages), and with it the user's name.
+# The stand-ins are exactly as long, so nothing inside a library moves.
+home, kernel = str(Path.home()).encode(), platform.release().encode()
+user = Path.home().name.encode()
+SWAP = {home: home[:-len(user)] + (b'build' * len(user))[:len(user)], kernel: b'x86_64'.ljust(len(kernel))}
+cleaned = 0
+for p in [*libs.glob('*.so'), *(p for p in data.rglob('*') if p.is_file() and not p.is_symlink())]:
+    blob = p.read_bytes()
+    if any(word in blob for word in SWAP):
+        for word, other in SWAP.items():
+            blob = blob.replace(word, other)
+        p.write_bytes(blob); cleaned += 1
+    if home in blob or b'/' + user + b'/' in blob:
+        sys.exit(f'{p} still names the user of this computer')
+report.append(f'-- names of this computer taken out of {cleaned} files')
 
 # --- 16 KB pages: a Google Play rule, and Android refuses misaligned files on such devices
 bad = []

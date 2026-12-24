@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Python packages that desktop QGIS installs alongside itself. Usage: build-python-packages.sh pure|numpy|psycopg2|yaml|lxml|osgeo ...
+# Python packages that desktop QGIS installs alongside itself. Usage: build-python-packages.sh pure|numpy|psycopg2|yaml|lxml|osgeo|
+#        pillow|kiwisolver|contourpy|matplotlib|shapely|pyproj|pandas|openblas|scipy ...     (numpy first, openblas before scipy)
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd); work=${GIS_WORK:-$(dirname "$repo")}
 . "$repo/versions.env"
@@ -14,26 +15,47 @@ pure() {   # no compiled code, or an Android build on PyPI
     --python-version "$pv" --abi "cp${pv/./}" --platform "android_24_arm64_v8a" --platform any --no-deps \
     -r "$repo/deps/python-packages.txt"
 }
-cibw() {   # sdist name, version, build settings
+cibw() {   # sdist name, version, build settings, extra environment
   local d=$work/build/cibw/$1; mkdir -p "$d" "$work/tools/sdk/ndk"
   # A private SDK folder: cibuildwheel would otherwise install another NDK into yours.
   for x in build-tools platforms platform-tools cmdline-tools licenses; do ln -sfn "$HOME/Android/Sdk/$x" "$work/tools/sdk/$x"; done
   local want; want=$(sed -n 's/^ndk_version=//p' "$work/build/python-android/android-env.sh")
   ln -sfn "$HOME/Android/Sdk/ndk/$NDK_VERSION" "$work/tools/sdk/ndk/$want"
   "$host/bin/python" -m pip install -q cibuildwheel
-  "$host/bin/python" -m pip download -q --no-deps --no-binary=:all: --no-build-isolation -d "$dl" "$1==$2" 2>/dev/null || \
-    "$repo/scripts/sdist.py" "$1" "$2" "$dl"
-  rm -rf "$d/src"; mkdir -p "$d/src"; tar -xzf "$(ls "$dl/$1-$2".tar.gz)" -C "$d/src" --strip-components=1
-  (cd "$d/src" && ANDROID_HOME=$work/tools/sdk CIBW_BUILD="cp${pv/./}-android_arm64_v8a" CIBW_TEST_SKIP='*' CIBW_BEFORE_BUILD_ANDROID=true \
-     CIBW_CONFIG_SETTINGS_ANDROID="$3" CIBW_ENVIRONMENT_ANDROID="LDFLAGS='-Wl,-z,max-page-size=16384'" \
+  echo 'meson<1.10' > "$work/build/cibw/constraints.txt"      # newer ones write an empty -rpath, which swallows libpython
+  "$repo/scripts/sdist.py" "$1" "$2" "$dl"
+  rm -rf "$d/src" "$d/dist"; mkdir -p "$d/src"; tar -xzf "$dl/$1-$2.tar.gz" -C "$d/src" --strip-components=1
+  local p=$repo/patches/python/$1.patch; if [ -e "$p" ]; then patch -d "$d/src" -p1 < "$p"; fi
+  # No "repair": it would give every package private copies of libraries the app already has (GEOS, PROJ, FreeType, C++)
+  (cd "$d/src" && ANDROID_HOME=$work/tools/sdk ANDROID_API_LEVEL=$ANDROID_MIN_API CIBW_BUILD="cp${pv/./}-android_arm64_v8a" CIBW_TEST_SKIP='*' CIBW_BEFORE_ALL_ANDROID=true \
+     CIBW_BEFORE_BUILD_ANDROID=true CIBW_REPAIR_WHEEL_COMMAND_ANDROID='cp {wheel} {dest_dir}' CIBW_CONFIG_SETTINGS_ANDROID="${3:-}" \
+     PIP_CONSTRAINT=$work/build/cibw/constraints.txt PIP_FIND_LINKS=$work/build/cibw/numpy/dist \
+     CIBW_ENVIRONMENT_ANDROID="CPPFLAGS='-I$deps/include' PKG_CONFIG_PATH=$deps/lib/pkgconfig PKG_CONFIG_LIBDIR=$deps/lib/pkgconfig ${4:-}" \
      nice -n 10 "$host/bin/python" -m cibuildwheel --platform android --archs arm64_v8a --output-dir "$d/dist" .)
   "$host/bin/python" -m zipfile -e "$d"/dist/*.whl "$out"
-  # Everything in the app must share one C++ runtime, so point these at it instead of the wheel's private copy.
-  local f; for f in "$out/$1.libs"/libc++_shared-*.so; do
-    find "$out/$1" -name '*.so' -exec "$work/tools/env/bin/patchelf" --replace-needed "$(basename "$f")" libc++_shared.so {} +; done
-  rm -rf "$out/$1.libs"
 }
 numpy() { cibw numpy 2.5.5 "setup-args=-Dallow-noblas=true setup-args=-Dblas=none setup-args=-Dlapack=none setup-args=--cross-file=$repo/deps/numpy-android.ini"; }   # uses NumPy's built-in lapack_lite
+pillow() { cibw pillow 13.0.0 "platform-guessing=disable raqm=disable lcms=disable jpeg2000=disable imagequant=disable xcb=disable avif=disable webp=enable freetype=enable" \
+  "ZLIB_ROOT=$deps JPEG_ROOT=$deps FREETYPE_ROOT=$deps WEBP_ROOT=$deps TIFF_ROOT=$deps"; }
+kiwisolver() { cibw kiwisolver 1.5.1; }
+contourpy() { cibw contourpy 1.4.0; }
+matplotlib() { cibw matplotlib 3.11.2 "setup-args=-Dsystem-freetype=true setup-args=-Dmacosx=false"; }
+shapely() { cibw shapely 2.2.0 "" "GEOS_INCLUDE_PATH=$deps/include GEOS_LIBRARY_PATH=$deps/lib"; }
+pyproj() { cibw pyproj 3.8.0 "" "PROJ_DIR=$deps PROJ_INCDIR=$deps/include PROJ_LIBDIR=$deps/lib PROJ_VERSION=$(sed -n 's/^Version: *//p' "$deps/lib/pkgconfig/proj.pc")"; }
+pandas() { cibw pandas 3.1.2; }
+openblas() {   # the matrix library under SciPy; its LAPACK translated to C, because the NDK has no Fortran compiler
+  local d=$work/build/openblas v=0.3.34; mkdir -p "$d"
+  "$repo/scripts/fetch.sh" "https://github.com/OpenMathLib/OpenBLAS/archive/refs/tags/v$v.tar.gz" "$dl/OpenBLAS-$v.tar.gz"
+  rm -rf "$d/src" "$d/out"; mkdir -p "$d/src"; tar -xzf "$dl/OpenBLAS-$v.tar.gz" -C "$d/src" --strip-components=1
+  local o=(TARGET=ARMV8 DYNAMIC_ARCH=1 HOSTCC=gcc "CC=$bin/aarch64-linux-android$ANDROID_MIN_API-clang" "AR=$bin/llvm-ar" "RANLIB=$bin/llvm-ranlib"
+           NOFORTRAN=1 C_LAPACK=1 USE_THREAD=1 NUM_THREADS=16 NO_SHARED=1 NO_AFFINITY=1 USE_OPENMP=0 CFLAGS=-fPIC)
+  nice -n 10 make -s -C "$d/src" -j6 "${o[@]}" libs netlib; make -s -C "$d/src" "${o[@]}" "PREFIX=$d/out" install
+  # One shared library: SciPy would otherwise carry its own copy in each of twenty modules
+  "$bin/aarch64-linux-android$ANDROID_MIN_API-clang" -shared -Wl,--whole-archive "$d/out/lib/libopenblas.a" -Wl,--no-whole-archive \
+    -Wl,-soname,libopenblas.so -Wl,-z,max-page-size=16384 -Wl,--no-undefined -lm -o "$d/out/lib/libopenblas.so"
+  rm "$d"/out/lib/libopenblas*.a
+}
+scipy() { cibw scipy 1.18.1 "setup-args=-D_without-fortran=true setup-args=-Dblas=openblas setup-args=-Dlapack=openblas compile-args=-k0" "PKG_CONFIG_PATH=$work/build/openblas/out/lib/pkgconfig"; }
 psycopg2() {
   local s=$work/build/psycopg2; "$repo/scripts/sdist.py" psycopg2 2.9.13 "$dl"
   rm -rf "$s"; mkdir -p "$s" "$out/psycopg2"; tar -xzf "$dl/psycopg2-2.9.13.tar.gz" -C "$s" --strip-components=1

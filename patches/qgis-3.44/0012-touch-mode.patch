@@ -1,0 +1,135 @@
+--- a/src/app/layout/qgslayoutdesignerdialog.cpp
++++ b/src/app/layout/qgslayoutdesignerdialog.cpp
+@@ -19,6 +19,7 @@
+ #include "moc_qgslayoutdesignerdialog.cpp"
+ #include "qgslayoutitemregistry.h"
+ #include "qgssettings.h"
++#include "qgstouchmode.h"
+ #include "qgisapp.h"
+ #include "qgsfileutils.h"
+ #include "qgslogger.h"
+@@ -984,6 +985,7 @@
+   mShortcutsDialog = new QgsConfigureShortcutsDialog( this, mShortcutsManager );
+   connect( mActionKeyboardShortcuts, &QAction::triggered, mShortcutsDialog, &QDialog::show );
+ 
++  addToolBar( QgsTouchMode::instance()->createToolBar( this ) );
+   restoreWindowState();
+ 
+   //listen out to status bar updates from the view
+--- a/src/app/qgisapp.cpp
++++ b/src/app/qgisapp.cpp
+@@ -76,6 +76,7 @@
+ 
+ #include "qgsscreenhelper.h"
+ #include "qgssettingsregistrycore.h"
++#include "qgstouchmode.h"
+ #include "qgsnetworkaccessmanager.h"
+ #include "qgsapplication.h"
+ #include "qgslayerstylingwidget.h"
+@@ -1768,6 +1769,7 @@
+   mSplash->showMessage( tr( "Restoring window state" ), Qt::AlignHCenter | Qt::AlignBottom, splashTextColor );
+   qApp->processEvents();
+   startProfile( tr( "Restore window state" ) );
++  addToolBar( QgsTouchMode::instance()->createToolBar( this ), Qt::TopToolBarArea );
+   restoreWindowState();
+   endProfile();
+ 
+@@ -3418,6 +3420,7 @@
+     mViewMenu->addAction( mActionToggleFullScreen );
+     mViewMenu->addAction( mActionTogglePanelsVisibility );
+     mViewMenu->addAction( mActionToggleMapOnly );
++    mViewMenu->addAction( QgsTouchMode::instance()->toggleAction() );
+   }
+   else
+   {
+@@ -3428,6 +3431,7 @@
+     mSettingsMenu->insertAction( before, mActionToggleFullScreen );
+     mSettingsMenu->insertAction( before, mActionTogglePanelsVisibility );
+     mSettingsMenu->insertAction( before, mActionToggleMapOnly );
++    mSettingsMenu->insertAction( before, QgsTouchMode::instance()->toggleAction() );
+     mSettingsMenu->insertSeparator( before );
+   }
+ 
+--- a/src/gui/CMakeLists.txt
++++ b/src/gui/CMakeLists.txt
+@@ -749,6 +749,7 @@
+   qgsprojectstorageguiregistry.cpp
+   qgsproviderconnectioncombobox.cpp
+   qgsproxystyle.cpp
++  qgstouchmode.cpp
+   qgsquerybuilder.cpp
+   qgsqueryresultwidget.cpp
+   qgsrangeslider.cpp
+@@ -1023,6 +1024,7 @@
+   qgsprovidersourcewidgetproviderregistry.h
+   qgsprovidersublayersdialog.h
+   qgsproxystyle.h
++  qgstouchmode.h
+   qgsquerybuilder.h
+   qgsqueryresultwidget.h
+   qgsrangeslider.h
+--- a/src/gui/qgsproxystyle.cpp
++++ b/src/gui/qgsproxystyle.cpp
+@@ -16,10 +16,12 @@
+ #include "qgsproxystyle.h"
+ #include "moc_qgsproxystyle.cpp"
+ #include "qgsimageoperation.h"
++#include "qgstouchmode.h"
+ #include "qgis.h"
+ #include <QStyleFactory>
+ #include <QStyle>
+ #include <QStyleOption>
++#include <QAbstractSpinBox>
+ #include <QApplication>
+ #include <QWindow>
+ 
+@@ -112,6 +114,37 @@
+ #endif
+ }
+ 
++int QgsAppStyle::pixelMetric( QStyle::PixelMetric metric, const QStyleOption *option, const QWidget *widget ) const
++{
++  const int value = QProxyStyle::pixelMetric( metric, option, widget );
++  return QgsTouchMode::isActive() ? QgsTouchMode::pixelMetric( metric, value ) : value;
++}
++
++QSize QgsAppStyle::sizeFromContents( QStyle::ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget ) const
++{
++  const QSize value = QProxyStyle::sizeFromContents( type, option, size, widget );
++  return QgsTouchMode::isActive() ? QgsTouchMode::sizeFromContents( type, option, value, widget ) : value;
++}
++
++QRect QgsAppStyle::subControlRect( QStyle::ComplexControl control, const QStyleOptionComplex *option, QStyle::SubControl subControl, const QWidget *widget ) const
++{
++  QRect rect = QProxyStyle::subControlRect( control, option, subControl, widget );
++  if ( !QgsTouchMode::isActive() || control != CC_SpinBox )
++    return rect;
++
++  // wider arrows on spin boxes, at the expense of the text field
++  const QStyleOptionSpinBox *spinBox = qstyleoption_cast<const QStyleOptionSpinBox *>( option );
++  if ( !spinBox || spinBox->buttonSymbols == QAbstractSpinBox::NoButtons )
++    return rect;
++  const int extra = std::max( 0, 28 - QProxyStyle::subControlRect( control, option, SC_SpinBoxUp, widget ).width() );
++  const bool leftToRight = option->direction == Qt::LeftToRight;
++  if ( subControl == SC_SpinBoxUp || subControl == SC_SpinBoxDown )
++    rect.adjust( leftToRight ? -extra : 0, 0, leftToRight ? 0 : extra, 0 );
++  else if ( subControl == SC_SpinBoxEditField )
++    rect.adjust( leftToRight ? 0 : extra, 0, leftToRight ? -extra : 0, 0 );
++  return rect;
++}
++
+ QProxyStyle *QgsAppStyle::clone()
+ {
+   return new QgsAppStyle( mBaseStyle );
+--- a/src/gui/qgsproxystyle.h
++++ b/src/gui/qgsproxystyle.h
+@@ -55,6 +55,9 @@
+     explicit QgsAppStyle( const QString &base );
+     QPixmap generatedIconPixmap( QIcon::Mode iconMode, const QPixmap &pixmap, const QStyleOption *opt ) const override;
+     void polish( QWidget *widget ) override;
++    int pixelMetric( QStyle::PixelMetric metric, const QStyleOption *option, const QWidget *widget ) const override;
++    QSize sizeFromContents( QStyle::ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget ) const override;
++    QRect subControlRect( QStyle::ComplexControl control, const QStyleOptionComplex *option, QStyle::SubControl subControl, const QWidget *widget ) const override;
+ 
+     QString baseStyle() const { return mBaseStyle; }
+ 

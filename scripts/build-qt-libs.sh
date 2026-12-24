@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Qt add-on libraries QGIS needs, against the prebuilt Qt for Android.
-# Usage: build-qt-libs.sh qtkeychain|qscintilla|qca|qwt ...
+# Usage: build-qt-libs.sh qtkeychain|qscintilla|qca|qwt|qtforandroid ...
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd); work=${GIS_WORK:-$(dirname "$repo")}
 . "$repo/versions.env"
@@ -33,6 +33,7 @@ qtkeychain() {
 }
 qscintilla() {
   get QScintilla-2.14.1 https://www.riverbankcomputing.com/static/Downloads/QScintilla/2.14.1/QScintilla_src-2.14.1.tar.gz 19e2f9e0a14947501c575018df368d24eb7f8c74e74faa5246db36415bf28dc0beee507ed0e73107c02b36a99bbaf55f0ef3349f479d2332e1b92b2c4a32788a
+  for p in "$repo"/patches/qscintilla/*.patch; do patch -p1 -f -F0 -d "$bld/QScintilla-2.14.1-src" < "$p"; done
   mkdir -p "$bld/qscintilla"; cd "$bld/qscintilla"
   "$qt/bin/qmake" "$bld/QScintilla-2.14.1-src/src/qscintilla.pro" CONFIG+=release ANDROID_ABIS="$ANDROID_ABI" \
     QMAKE_LFLAGS+=-Wl,-z,max-page-size=16384
@@ -56,5 +57,14 @@ qca() {
 qwt() {   # only the LTS needs it: the current QGIS carries this same Qwt inside its own source
   local s=$work/src/qgis-$QGIS_CURRENT/external/qwt-6.3.0 b=$bld/qwt; mkdir -p "$b"
   cp "$repo/deps/qwt/CMakeLists.txt" "$b/"; cm "$b" "$b/build" -DQWT_SOURCE="$s"
+}
+qtforandroid() {   # Qt's own Android platform plugin with our patch, nothing else of Qt is rebuilt
+  local f=$work/downloads/qtbase-$QT_VERSION.tar.xz s=$bld/qtbase-src top=qtbase-everywhere-src-$QT_VERSION
+  "$(dirname "$0")/fetch.sh" "https://download.qt.io/official_releases/qt/${QT_VERSION%.*}/$QT_VERSION/submodules/$top.tar.xz" "$f"
+  echo "46de0710b594945a5d446ae44354daa386141c6903c53781b2ca547bc62f8f8f  $f" | sha256sum -c --quiet -
+  rm -rf "$s"; mkdir -p "$s"
+  tar -xJf "$f" -C "$s" --strip-components=1 "$top/src/plugins/platforms/android" "$top/src/3rdparty/android"
+  for p in "$repo"/patches/qtbase/*.patch; do patch -p1 -f -F0 -d "$s" < "$p"; done
+  cm "$repo/deps/qtforandroid" "$bld/qtforandroid" -DPLUGIN_SOURCE="$s/src/plugins/platforms/android" -DANDROID_3RDPARTY="$s/src/3rdparty/android"
 }
 for t in "$@"; do "$t"; echo "OK $t"; done

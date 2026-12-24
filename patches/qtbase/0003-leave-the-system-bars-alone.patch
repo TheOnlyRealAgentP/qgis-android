@@ -1,0 +1,16 @@
+--- a/src/plugins/platforms/android/qandroidplatformwindow.cpp
++++ b/src/plugins/platforms/android/qandroidplatformwindow.cpp
+@@ -251,6 +251,13 @@
+ {
+     const bool isNonRegularWindow = flags & (Qt::Popup | Qt::Dialog | Qt::Sheet) & ~Qt::Window;
+     if (!isNonRegularWindow) {
++        // Only when it changes. This runs each time a window opens, and "normal" brings back
++        // system bars that the activity has hidden itself.
++        static int shown = -1;
++        const int wanted = states & Qt::WindowFullScreen ? 2 : flags & Qt::ExpandedClientAreaHint ? 1 : 0;
++        if (wanted == shown)
++            return;
++        shown = wanted;
+         auto iface = qGuiApp->nativeInterface<QNativeInterface::QAndroidApplication>();
+         iface->runOnAndroidMainThread([=]() {
+             using namespace QtJniTypes;

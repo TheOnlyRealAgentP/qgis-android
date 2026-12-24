@@ -1,0 +1,1 @@
+The long-term QGIS desktop on your Android tablet. An unofficial port.

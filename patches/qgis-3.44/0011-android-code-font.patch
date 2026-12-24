@@ -1,0 +1,50 @@
+--- a/src/gui/codeeditors/qgscodeeditor.cpp
++++ b/src/gui/codeeditors/qgscodeeditor.cpp
+@@ -30,6 +30,7 @@
+ #include <QWidget>
+ #include <QFont>
+ #include <QFontDatabase>
++#include <QFontInfo>
+ #include <QDebug>
+ #include <QFocusEvent>
+ #include <Qsci/qscistyle.h>
+@@ -401,12 +402,17 @@
+     return getMonospaceFont();
+ 
+   QFont font = QFontDatabase::systemFont( QFontDatabase::FixedFont );
++#ifdef ANDROID
++  font.setFamily( QStringLiteral( "Droid Sans Mono" ) );
++#endif
+ 
+   const QgsSettings settings;
+   if ( !mFontFamily.isEmpty() )
+     QgsFontUtils::setFontFamily( font, mFontFamily );
+ 
+-#ifdef Q_OS_MAC
++#if defined( ANDROID )
++  font.setPointSizeF( mFontSize > 0 ? mFontSize : QFontInfo( QLabel().font() ).pointSizeF() );
++#elif defined( Q_OS_MAC )
+   if ( mFontSize > 0 )
+     font.setPointSize( mFontSize );
+   else
+@@ -1198,6 +1204,9 @@
+ QFont QgsCodeEditor::getMonospaceFont()
+ {
+   QFont font = QFontDatabase::systemFont( QFontDatabase::FixedFont );
++#ifdef ANDROID
++  font.setFamily( QStringLiteral( "Droid Sans Mono" ) );
++#endif
+ 
+   const QgsSettings settings;
+   if ( !settings.value( QStringLiteral( "codeEditor/fontfamily" ), QString(), QgsSettings::Gui ).toString().isEmpty() )
+@@ -1205,7 +1214,9 @@
+ 
+   const int fontSize = settings.value( QStringLiteral( "codeEditor/fontsize" ), 0, QgsSettings::Gui ).toInt();
+ 
+-#ifdef Q_OS_MAC
++#if defined( ANDROID )
++  font.setPointSizeF( fontSize > 0 ? fontSize : QFontInfo( QLabel().font() ).pointSizeF() );
++#elif defined( Q_OS_MAC )
+   if ( fontSize > 0 )
+     font.setPointSize( fontSize );
+   else

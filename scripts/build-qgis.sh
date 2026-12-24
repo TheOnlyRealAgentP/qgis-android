@@ -21,6 +21,11 @@ if [ "$step" = patch ] || [ "$step" = all ]; then
       echo "$(basename "$p") changed since it was applied: unpack qgis-$v again"; exit 1; fi
     echo "patch $(basename "$p")"; patch -p1 -f -F0 -d "$src" < "$p"; echo "$id" >> "$src/.android-patches"
   done
+  # whole new source files: src/ for both versions (patch 0012 calls them), lts/ for the LTS only (0013)
+  add() { (cd "$1" && find . -type f -not -path './lts/*' | sed 's|^\./||') | while read -r f; do
+    cmp -s "$1/$f" "$src/$f" || { echo "add $f"; cp "$1/$f" "$src/$f"; }; done; }
+  add "$repo/qgis-additions"
+  case $v in 3.*) add "$repo/qgis-additions/lts";; esac
 fi
 
 if [ "$step" = configure ] || [ "$step" = all ]; then

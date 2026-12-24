@@ -1,0 +1,697 @@
+# -*- coding: utf-8 -*-
+
+"""
+***************************************************************************
+    qt5names.py
+    ---------------------
+    Date                 : December 2026
+    Copyright            : (C) 2026 by Harrison Stewart
+***************************************************************************
+*                                                                         *
+*   This program is free software; you can redistribute it and/or modify  *
+*   it under the terms of the GNU General Public License as published by  *
+*   the Free Software Foundation; either version 2 of the License, or     *
+*   (at your option) any later version.                                   *
+*                                                                         *
+***************************************************************************
+
+Most plugins offered for QGIS 3.44 were written for Qt 5. This build has Qt 6, and PyQt6 dropped
+names those plugins use. This module puts the names back on the PyQt6 classes. It only adds what is
+missing, so code written for Qt 6 sees no difference.
+
+The other modules in this package call add_to(__name__) after importing the real thing.
+"""
+
+import enum
+import importlib
+import importlib.abc
+import importlib.util
+import inspect
+import os
+import shlex
+import sys
+
+# The plugin loader refuses plugins that don't say supportsQt6=True. This is QGIS's own switch for that.
+os.environ.setdefault("QGIS_DISABLE_SUPPORTS_QT6_CHECK", "1")
+
+
+def _new(cls, name, value):
+    """cls.name = value, unless the class already has one"""
+    if not hasattr(cls, name):
+        setattr(cls, name, value)
+
+
+def _same(cls, old, new):
+    """cls.old = cls.new for a method: the descriptor, so that it still binds to the object"""
+    _new(cls, old, inspect.getattr_static(cls, new))
+
+
+# --- enums -------------------------------------------------------------------------------------------
+# PyQt5: Qt.UserRole, and every enum was an int. PyQt6: Qt.ItemDataRole.UserRole, and most are not ints.
+
+
+def _number(v):
+    return v.value if isinstance(v, enum.Enum) else v
+
+
+def _int_like(e):
+    if issubclass(e, int) or hasattr(e, "_qt5"):
+        return
+    e._qt5 = True
+    eq = e.__eq__
+    e.__int__ = lambda self: int(self.value)
+    e.__index__ = e.__int__
+    e.__eq__ = lambda a, b: a.value == b if type(b) is int else eq(a, b)
+    if issubclass(e, enum.Flag):
+        for op in ("__or__", "__and__", "__xor__"):
+            f = getattr(e, op)
+
+            def g(a, b, f=f):
+                return f(a, type(a)(b) if type(b) is int else b)
+
+            setattr(e, op, g)
+            setattr(e, "__r" + op[2:], g)
+
+
+def _enums(module):
+    for cls in list(vars(module).values()):
+        if not isinstance(cls, type) or not cls.__module__.startswith("PyQt6"):
+            continue
+        getattr(cls, "_", None)  # sip fills in a class's attributes on the first look-up
+        for e in list(vars(cls).values()):
+            if isinstance(e, enum.EnumMeta):
+                for name, member in e.__members__.items():
+                    _new(cls, name, member)
+                _int_like(e)
+
+
+def _takes_numbers(cls, method, *kinds):
+    """Let cls.method have plain numbers where Qt 6 wants one of these enums: setCheckState(2)"""
+    f = inspect.getattr_static(cls, method, None)
+    if f is None or hasattr(f, "_qt5"):
+        return
+    call = getattr(cls, method)
+
+    def g(self, *args, **kw):
+        try:
+            return call(self, *args, **kw)
+        except TypeError:
+            for kind in kinds:
+                try:
+                    return call(
+                        self,
+                        *[kind(a) if type(a) in (int, bool) else a for a in args],
+                        **{k: kind(a) if type(a) is int else a for k, a in kw.items()},
+                    )
+                except (TypeError, ValueError):
+                    pass
+            raise
+
+    g._qt5 = True
+    setattr(cls, method, g)
+
+
+# --- signals -----------------------------------------------------------------------------------------
+# PyQt5: combo.currentIndexChanged[str]. Qt 6 has a separate signal for that, currentTextChanged.
+
+
+class _Signal:
+    """A bound signal that also knows its Qt 5 overloads"""
+
+    def __init__(self, signal, overloads, call=None):
+        self._signal, self._overloads, self._call = signal, overloads, call or signal.emit
+
+    def __getitem__(self, key):
+        key = {"QString": str, "int": int}.get(key, key) if isinstance(key, str) else key
+        return self._overloads[key] if key in self._overloads else self._signal
+
+    def __getattr__(self, name):
+        return getattr(self._signal, name)
+
+    def __call__(self, *args):
+        return self._call(*args)
+
+
+class _OldSignal:
+    def __init__(self, signal, overloads, method=None):
+        self.signal, self.overloads, self.method = signal, overloads, method
+
+    def __get__(self, obj, cls=None):
+        if obj is None:
+            return self.signal
+        return _Signal(
+            self.signal.__get__(obj, cls),
+            {k: getattr(obj, v) for k, v in self.overloads.items()},
+            self.method and getattr(obj, self.method),
+        )
+
+
+def _overloads(cls, name, **new):
+    kinds = {"text": str, "number": int}
+    setattr(cls, name, _OldSignal(getattr(cls, name), {kinds[k]: v for k, v in new.items()}))
+
+
+# --- what changed in each module ---------------------------------------------------------------------
+
+
+def _exec(*classes):
+    for cls in classes:
+        _same(cls, "exec_", "exec")
+
+
+def _QtCore(m):
+    Qt, QVariant = m.Qt, m.QVariant
+    _exec(m.QCoreApplication, m.QEventLoop, m.QThread)
+    for old, new in (
+        ("MidButton", Qt.MouseButton.MiddleButton),
+        ("ItemIsTristate", Qt.ItemFlag.ItemIsUserTristate),
+        ("TextColorRole", Qt.ItemDataRole.ForegroundRole),
+        ("BackgroundColorRole", Qt.ItemDataRole.BackgroundRole),
+        ("SystemLocaleDate", Qt.DateFormat.TextDate),
+        ("SystemLocaleShortDate", Qt.DateFormat.TextDate),
+        ("DefaultLocaleShortDate", Qt.DateFormat.TextDate),
+        ("ImMicroFocus", Qt.InputMethodQuery.ImCursorRectangle),
+        # high resolution screens need no switch in Qt 6, and setting this one does nothing here
+        ("AA_EnableHighDpiScaling", Qt.ApplicationAttribute.AA_SynthesizeTouchForUnhandledMouseEvents),
+        ("AA_UseHighDpiPixmaps", Qt.ApplicationAttribute.AA_SynthesizeTouchForUnhandledMouseEvents),
+    ):
+        _new(Qt, old, new)
+
+    _new(QVariant, "type", lambda self: m.QMetaType.Type(self.typeId()))
+    _new(QVariant, "Type", m.QMetaType.Type)
+    _same(m.QDateTime, "toTime_t", "toSecsSinceEpoch")
+    _new(m.QDateTime, "fromTime_t", staticmethod(m.QDateTime.fromSecsSinceEpoch))
+    _same(m.QDateTime, "setTime_t", "setSecsSinceEpoch")
+    _new(m.QLibraryInfo, "location", staticmethod(m.QLibraryInfo.path))
+    _new(m.QTextStream, "setCodec", _set_codec)
+    _new(m.QSignalMapper, "mapped", _Mapped())
+    _new(m.QSortFilterProxyModel, "setFilterRegExp", _set_filter)
+    _new(m.QSortFilterProxyModel, "filterRegExp", lambda self: QRegExp(self.filterRegularExpression().pattern()))
+    _same(m.QProcess, "error_", "error")
+    m.QProcess.error = _OldSignal(m.QProcess.errorOccurred, {}, "error_")
+    m.QProcess.start = _start(m.QProcess.start, m.QProcess.startCommand)
+    m.QProcess.startDetached = _Detached(m.QProcess.startDetached)
+    m.QProcess.execute = staticmethod(_one_line(m.QProcess.execute))
+    for name in ("start", "elapsed", "restart"):
+        _new(m.QTime, name, globals()["_time_" + name])
+
+    _takes_numbers(m.QSortFilterProxyModel, "setFilterCaseSensitivity", Qt.CaseSensitivity)
+    _takes_numbers(m.QSortFilterProxyModel, "setSortCaseSensitivity", Qt.CaseSensitivity)
+
+    for cls in (QRegExp, QTextCodec):
+        _new(m, cls.__name__, cls)
+    for name in ("qsrand", "qrand"):
+        import random
+
+        _new(m, name, {"qsrand": random.seed, "qrand": lambda: random.randrange(1 << 31)}[name])
+
+
+def _QtGui(m):
+    _exec(m.QDrag, m.QGuiApplication)
+    _new(m, "QMatrix", m.QTransform)
+    _new(m, "QRegExpValidator", _validator(m.QRegularExpressionValidator))
+    _new(m.QPalette, "Background", m.QPalette.ColorRole.Window)
+    _new(m.QPalette, "Foreground", m.QPalette.ColorRole.WindowText)
+    _new(m.QPainter, "HighQualityAntialiasing", m.QPainter.RenderHint.Antialiasing)
+    _same(m.QImage, "byteCount", "sizeInBytes")
+    _same(m.QTextDocument, "print_", "print")
+    for cls in (m.QFontMetrics, m.QFontMetricsF):
+        _same(cls, "width", "horizontalAdvance")
+
+    # Events give a QPointF now; the old functions gave whole pixels
+    pos = lambda self: self.position().toPoint()
+    screen = lambda self: self.globalPosition().toPoint()
+    for cls in (m.QMouseEvent, m.QWheelEvent, m.QDropEvent, m.QHoverEvent, m.QEnterEvent, m.QTabletEvent):
+        _new(cls, "pos", pos)
+        _new(cls, "posF", lambda self: self.position())
+        _new(cls, "x", lambda self: self.position().toPoint().x())
+        _new(cls, "y", lambda self: self.position().toPoint().y())
+    for cls in (m.QMouseEvent, m.QWheelEvent, m.QEnterEvent, m.QTabletEvent):
+        _new(cls, "globalPos", screen)
+        _new(cls, "globalX", lambda self: self.globalPosition().toPoint().x())
+        _new(cls, "globalY", lambda self: self.globalPosition().toPoint().y())
+    _same(m.QMouseEvent, "localPos", "position")
+    _same(m.QMouseEvent, "windowPos", "scenePosition")
+    _same(m.QMouseEvent, "screenPos", "globalPosition")
+    _new(m.QWheelEvent, "delta", lambda self: self.angleDelta().y() or self.angleDelta().x())
+    _same(m.QDropEvent, "mouseButtons", "buttons")
+    _same(m.QDropEvent, "keyboardModifiers", "modifiers")
+
+
+def _QtWidgets(m):
+    from PyQt6 import QtGui
+    from PyQt6.QtCore import Qt
+
+    for name in ("QAction", "QActionGroup", "QShortcut", "QUndoCommand", "QUndoGroup", "QUndoStack", "QFileSystemModel"):
+        _new(m, name, getattr(QtGui, name))
+    try:
+        from PyQt6.QtOpenGLWidgets import QOpenGLWidget
+
+        _new(m, "QOpenGLWidget", QOpenGLWidget)
+    except ImportError:
+        pass
+    _exec(m.QDialog, m.QMenu, m.QApplication)
+    _new(m, "QDesktopWidget", _Desktop)
+    _new(m, "qApp", _App())
+    _new(m.QApplication, "desktop", staticmethod(lambda: _Desktop()))
+    _new(m.QApplication, "fontMetrics", staticmethod(lambda: QtGui.QFontMetrics(m.QApplication.font())))
+    for cls in (m.QCheckBox, m.QListWidgetItem, m.QTableWidgetItem):
+        _takes_numbers(cls, "setCheckState", Qt.CheckState)
+    _takes_numbers(m.QCompleter, "setCaseSensitivity", Qt.CaseSensitivity)
+    _takes_numbers(m.QCompleter, "setCompletionMode", m.QCompleter.CompletionMode)
+    _takes_numbers(m.QMainWindow, "addDockWidget", Qt.DockWidgetArea)
+    _takes_numbers(m.QMainWindow, "addToolBar", Qt.ToolBarArea)
+    _takes_numbers(m.QLabel, "setAlignment", Qt.AlignmentFlag)
+    _takes_numbers(m.QTableWidgetItem, "setTextAlignment", Qt.AlignmentFlag)
+    _takes_numbers(m.QWidget, "setWindowModality", Qt.WindowModality)
+    _takes_numbers(m.QWidget, "setFocusPolicy", Qt.FocusPolicy)
+    _takes_numbers(m.QSlider, "setTickPosition", m.QSlider.TickPosition)
+    _takes_numbers(m.QHeaderView, "setSectionResizeMode", m.QHeaderView.ResizeMode)
+    _overloads(m.QComboBox, "currentIndexChanged", text="currentTextChanged")
+    _overloads(m.QComboBox, "activated", text="textActivated")
+    _overloads(m.QComboBox, "highlighted", text="textHighlighted")
+    _overloads(m.QSpinBox, "valueChanged", text="textChanged")
+    _overloads(m.QDoubleSpinBox, "valueChanged", text="textChanged")
+    for old, new in (("Clicked", "idClicked"), ("Pressed", "idPressed"), ("Released", "idReleased"), ("Toggled", "idToggled")):
+        _overloads(m.QButtonGroup, "button" + old, number=new)
+    for cls in (m.QTreeWidgetItem, m.QTableWidgetItem, m.QListWidgetItem):
+        _same(cls, "setTextColor", "setForeground")
+        _same(cls, "setBackgroundColor", "setBackground")
+        _new(cls, "backgroundColor", lambda self, *a: self.background(*a).color())
+        _new(cls, "textColor", lambda self, *a: self.foreground(*a).color())
+    for cls in (m.QTextEdit, m.QPlainTextEdit):
+        _same(cls, "print_", "print")
+        _new(cls, "setTabStopWidth", lambda self, w: self.setTabStopDistance(w))
+    _new(m.QFileDialog, "DirectoryOnly", m.QFileDialog.FileMode.Directory)
+    _new(m.QStyle, "PM_DefaultTopLevelMargin", m.QStyle.PixelMetric.PM_LayoutTopMargin)
+
+
+def _QtNetwork(m):
+    reply = m.QNetworkReply
+    _same(reply, "error_", "error")
+    reply.error = _OldSignal(reply.errorOccurred, {}, "error_")
+    _same(m.QAbstractSocket, "error_", "error")
+    m.QAbstractSocket.error = _OldSignal(m.QAbstractSocket.errorOccurred, {}, "error_")
+    # Following redirects is what Qt 6 does unless told otherwise
+    request = m.QNetworkRequest
+    if not hasattr(request, "FollowRedirectsAttribute"):
+        request.FollowRedirectsAttribute = "FollowRedirects"
+        set_attribute = request.setAttribute
+        policy = request.RedirectPolicy
+        request.setAttribute = lambda self, a, v: (
+            set_attribute(
+                self,
+                request.Attribute.RedirectPolicyAttribute,
+                policy.NoLessSafeRedirectPolicy if v else policy.ManualRedirectPolicy,
+            )
+            if a == "FollowRedirects"
+            else set_attribute(self, a, v)
+        )
+
+
+def _QtPrintSupport(m):
+    from PyQt6.QtCore import QMarginsF
+    from PyQt6.QtGui import QPageLayout, QPageSize
+
+    p = m.QPrinter
+    _exec(m.QPrintDialog, m.QPrintPreviewDialog)
+    for name, member in QPageSize.PageSizeId.__members__.items():
+        _new(p, name, member)
+    _new(p, "Portrait", QPageLayout.Orientation.Portrait)
+    _new(p, "Landscape", QPageLayout.Orientation.Landscape)
+    _same(p, "setOrientation", "setPageOrientation")
+    _new(p, "orientation", lambda self: self.pageLayout().orientation())
+    _new(p, "setPaperSize", lambda self, size, *a: self.setPageSize(
+        size if isinstance(size, QPageSize) else QPageSize(size, QPageSize.Unit.Millimeter) if a else QPageSize(size)))
+    _new(p, "paperSize", lambda self: self.pageLayout().pageSize().id())
+    margins = p.setPageMargins
+    units = {p.Unit.Millimeter: QPageLayout.Unit.Millimeter, p.Unit.Inch: QPageLayout.Unit.Inch}
+    p.setPageMargins = lambda self, *a: (
+        margins(self, QMarginsF(*a[:4]), units.get(a[4], QPageLayout.Unit.Point)) if len(a) == 5 else margins(self, *a)
+    )
+
+
+def _QtSql(m):
+    _exec(m.QSqlQuery)
+
+
+def add_to_qgis():
+    """QGIS's own functions that plugins call with plain numbers. qgis.utils runs this once."""
+    from PyQt6.QtCore import Qt
+    from qgis.core import Qgis, QgsMessageLog
+    from qgis.gui import QgisInterface, QgsMessageBar
+
+    log = QgsMessageLog.logMessage
+    QgsMessageLog.logMessage = staticmethod(
+        lambda *a, **kw: log(*[Qgis.MessageLevel(x) if type(x) is int and i == 2 else x for i, x in enumerate(a)],
+                             **{k: Qgis.MessageLevel(x) if k == "level" and type(x) is int else x for k, x in kw.items()})
+    )
+    for name in ("pushMessage", "pushWidget"):
+        _takes_numbers(QgsMessageBar, name, Qgis.MessageLevel)
+    _takes_numbers(QgisInterface, "addDockWidget", Qt.DockWidgetArea)
+    _takes_numbers(QgisInterface, "addTabifiedDockWidget", Qt.DockWidgetArea)
+
+
+# --- classes Qt 6 no longer has ----------------------------------------------------------------------
+
+
+class QRegExp:
+    """Qt 5's QRegExp on top of QRegularExpression. Positions and captures are those of the last match."""
+
+    RegExp, Wildcard, FixedString, RegExp2, WildcardUnix = 0, 1, 2, 3, 4
+
+    def __init__(self, pattern="", cs=None, syntax=0):
+        from PyQt6.QtCore import QRegularExpression, Qt
+
+        if isinstance(pattern, QRegExp):
+            pattern, cs, syntax = pattern._pattern, pattern._cs, pattern._syntax
+        self._pattern, self._syntax, self._minimal = pattern, syntax, False
+        self._cs = Qt.CaseSensitivity.CaseSensitive if cs is None else cs
+        self._match, self._class = None, QRegularExpression
+
+    def regularExpression(self, whole=False):
+        from PyQt6.QtCore import Qt
+
+        r, option = self._class, self._class.PatternOption
+        p = self._pattern
+        if self._syntax in (self.Wildcard, self.WildcardUnix):
+            p = p.replace("\\", "\\\\")
+            p = "".join({"*": ".*", "?": "."}.get(c, c if c in "[]\\" else r.escape(c)) for c in p)
+        elif self._syntax == self.FixedString:
+            p = r.escape(p)
+        options = option.NoPatternOption
+        if self._cs == Qt.CaseSensitivity.CaseInsensitive:
+            options |= option.CaseInsensitiveOption
+        if self._minimal:
+            options |= option.InvertedGreedinessOption
+        return r(r.anchoredPattern(p) if whole else p, options)
+
+    def pattern(self):
+        return self._pattern
+
+    def setPattern(self, pattern):
+        self._pattern = pattern
+
+    def setPatternSyntax(self, syntax):
+        self._syntax = syntax
+
+    def patternSyntax(self):
+        return self._syntax
+
+    def setCaseSensitivity(self, cs):
+        self._cs = cs
+
+    def caseSensitivity(self):
+        return self._cs
+
+    def setMinimal(self, minimal):
+        self._minimal = minimal
+
+    def isValid(self):
+        return self.regularExpression().isValid()
+
+    def isEmpty(self):
+        return not self._pattern
+
+    def errorString(self):
+        return self.regularExpression().errorString()
+
+    def exactMatch(self, text):
+        self._match = self.regularExpression(True).match(text)
+        return self._match.hasMatch()
+
+    def indexIn(self, text, offset=0, mode=None):
+        self._match = self.regularExpression().match(text, offset)
+        return self._match.capturedStart() if self._match.hasMatch() else -1
+
+    def matchedLength(self):
+        return self._match.capturedLength() if self._match and self._match.hasMatch() else -1
+
+    def cap(self, n=0):
+        return self._match.captured(n) if self._match else ""
+
+    def pos(self, n=0):
+        return self._match.capturedStart(n) if self._match else -1
+
+    def capturedTexts(self):
+        return self._match.capturedTexts() if self._match else []
+
+    def captureCount(self):
+        return self.regularExpression().captureCount()
+
+    escape = staticmethod(lambda text: importlib.import_module("PyQt6.QtCore").QRegularExpression.escape(text))
+
+
+def _validator(base):
+    class QRegExpValidator(base):
+        def __init__(self, *args):
+            args = [a.regularExpression() if isinstance(a, QRegExp) else a for a in args]
+            super().__init__(*args)
+
+        def setRegExp(self, r):
+            self.setRegularExpression(r.regularExpression())
+
+        def regExp(self):
+            return QRegExp(self.regularExpression().pattern())
+
+    return QRegExpValidator
+
+
+def _set_filter(self, r):
+    self.setFilterRegularExpression(r.regularExpression() if isinstance(r, QRegExp) else r)
+
+
+def _bytes(text, codec="utf-8"):
+    from PyQt6.QtCore import QByteArray
+
+    return QByteArray(text.encode(codec, "replace"))
+
+
+class QTextCodec:
+    """The parts of QTextCodec plugins use, on Python's own codecs"""
+
+    def __init__(self, name):
+        import codecs
+
+        self._name = codecs.lookup(name).name
+
+    def name(self):
+        return _bytes(self._name)
+
+    def toUnicode(self, data):
+        return bytes(data).decode(self._name, "replace")
+
+    def fromUnicode(self, text):
+        return _bytes(text, self._name)
+
+    @staticmethod
+    def codecForName(name):
+        try:
+            return QTextCodec(name if isinstance(name, str) else bytes(name).decode())
+        except LookupError:
+            return None
+
+    codecForLocale = staticmethod(lambda: QTextCodec("utf-8"))
+    setCodecForLocale = staticmethod(lambda codec: None)
+
+    @staticmethod
+    def codecForMib(mib):
+        return QTextCodec({106: "utf-8", 1013: "utf-16-be", 1014: "utf-16-le", 1015: "utf-16", 4: "latin-1"}.get(mib, "utf-8"))
+
+    availableMibs = staticmethod(lambda: [106, 1013, 1014, 1015, 4])
+
+    @staticmethod
+    def availableCodecs():
+        import encodings.aliases
+
+        return [_bytes(n) for n in sorted(set(encodings.aliases.aliases.values()))]
+
+
+def _set_codec(self, codec):
+    from PyQt6.QtCore import QStringConverter
+
+    name = codec if isinstance(codec, (str, bytes)) else codec.name()
+    name = (name if isinstance(name, str) else bytes(name).decode()).lower().replace("-", "").replace("_", "")
+    found = {"utf8": "Utf8", "utf16": "Utf16", "utf16le": "Utf16LE", "utf16be": "Utf16BE", "utf32": "Utf32",
+             "latin1": "Latin1", "iso88591": "Latin1", "system": "System"}.get(name)
+    if found:
+        self.setEncoding(QStringConverter.Encoding[found])
+
+
+class _App:
+    """PyQt5's qApp: always the running application"""
+
+    def __getattr__(self, name):
+        from PyQt6.QtWidgets import QApplication
+
+        return getattr(QApplication.instance(), name)
+
+    def __call__(self):
+        from PyQt6.QtWidgets import QApplication
+
+        return QApplication.instance()
+
+
+class _Desktop:
+    """QDesktopWidget: the screens, by number, point or widget"""
+
+    @staticmethod
+    def _screen(which=None):
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtGui import QGuiApplication
+
+        app = QGuiApplication
+        if isinstance(which, int) and 0 <= which < len(app.screens()):
+            return app.screens()[which]
+        if isinstance(which, QPoint):
+            return app.screenAt(which) or app.primaryScreen()
+        return which.screen() if hasattr(which, "screen") else app.primaryScreen()
+
+    def screenGeometry(self, which=None):
+        return self._screen(which).geometry()
+
+    def availableGeometry(self, which=None):
+        return self._screen(which).availableGeometry()
+
+    def screenNumber(self, which=None):
+        from PyQt6.QtGui import QGuiApplication
+
+        return QGuiApplication.screens().index(self._screen(which))
+
+    def screenCount(self):
+        from PyQt6.QtGui import QGuiApplication
+
+        return len(QGuiApplication.screens())
+
+    def primaryScreen(self):
+        return self.screenNumber()
+
+    def geometry(self):
+        return self._screen().virtualGeometry()
+
+    rect = frameGeometry = geometry
+
+    def width(self):
+        return self.geometry().width()
+
+    def height(self):
+        return self.geometry().height()
+
+    def logicalDpiX(self):
+        return round(self._screen().logicalDotsPerInchX())
+
+    def logicalDpiY(self):
+        return round(self._screen().logicalDotsPerInchY())
+
+    physicalDpiX, physicalDpiY = logicalDpiX, logicalDpiY
+
+
+class _Mapped:
+    """QSignalMapper.mapped[int] and friends"""
+
+    def __get__(self, obj, cls=None):
+        if obj is None:
+            return self
+        from PyQt6.QtCore import QObject
+
+        return _Signal(obj.mappedInt, {int: obj.mappedInt, str: obj.mappedString, QObject: obj.mappedObject})
+
+
+# --- one-line commands: process.start("prog a b") ----------------------------------------------------
+
+
+def _split(command):
+    """Qt's rule: spaces separate, double quotes hold together, a backslash is an ordinary character"""
+    words = shlex.shlex(command, posix=True)
+    words.whitespace_split, words.quotes, words.escape, words.commenters = True, '"', "", ""
+    parts = list(words)
+    return (parts[0], parts[1:]) if parts else (command, [])
+
+
+def _start(start, start_command):
+    def f(self, *args):
+        if args and isinstance(args[0], str) and (len(args) == 1 or not isinstance(args[1], (list, tuple))):
+            return start_command(self, *args)
+        return start(self, *args)
+
+    return f
+
+
+def _one_line(run):
+    return lambda command, *args: run(command, *args) if args else run(*_split(command))
+
+
+class _Detached:
+    """startDetached is both QProcess.startDetached("prog a b") and process.startDetached()"""
+
+    def __init__(self, run):
+        self.run = run
+
+    def __get__(self, obj, cls=None):
+        def f(*args, **kw):
+            if args:
+                return self.run(*(_split(args[0]) if len(args) == 1 else args), **kw)
+            return self.run(obj)
+
+        return f
+
+
+# --- QTime as a stopwatch ----------------------------------------------------------------------------
+
+
+def _time_start(self):
+    import time
+
+    self._started = time.monotonic()
+
+
+def _time_elapsed(self):
+    import time
+
+    return int((time.monotonic() - getattr(self, "_started", time.monotonic())) * 1000)
+
+
+def _time_restart(self):
+    gone = _time_elapsed(self)
+    _time_start(self)
+    return gone
+
+
+# --- import PyQt5 ------------------------------------------------------------------------------------
+
+
+class _PyQt5(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """import PyQt5.QtCore gives the same module as qgis.PyQt.QtCore"""
+
+    def find_spec(self, name, path=None, target=None):
+        if name in ("PyQt5", "sip") or name.startswith("PyQt5."):
+            return importlib.util.spec_from_loader(name, self, is_package=name == "PyQt5")
+
+    def create_module(self, spec):
+        part = ".sip" if spec.name == "sip" else spec.name[5:]
+        try:
+            m = importlib.import_module("qgis.PyQt" + part)
+        except ModuleNotFoundError:
+            m = importlib.import_module("PyQt6" + part)
+            add_to(m.__name__)
+        self.kept = m.__spec__
+        return m
+
+    def exec_module(self, module):
+        module.__spec__ = self.kept
+
+
+sys.meta_path.insert(0, _PyQt5())  # first, or Python finds the files behind PyQt5.QtCore and loads them twice
+
+_done = set()
+
+
+def add_to(name):
+    module, short = sys.modules[name], name.rsplit(".", 1)[-1]
+    if name in _done:
+        return
+    _done.add(name)
+    _enums(module)
+    change = globals().get("_" + short)
+    if change:
+        change(module)

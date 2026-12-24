@@ -1,0 +1,18 @@
+--- a/src/plugins/platforms/android/qandroidplatformtheme.cpp
++++ b/src/plugins/platforms/android/qandroidplatformtheme.cpp
+@@ -383,6 +383,15 @@
+     m_defaultPalette.setBrush(QPalette::Shadow, shadow);
+     m_defaultPalette.setBrush(QPalette::HighlightedText, highlightedText);
+ 
++    // Without these, hints in empty fields and links keep the colors for a light background
++    QColor placeholder = text;
++    placeholder.setAlpha(128);
++    m_defaultPalette.setBrush(QPalette::PlaceholderText, placeholder);
++    if (colorScheme() == Qt::ColorScheme::Dark) {
++        m_defaultPalette.setBrush(QPalette::Link, QColor(94, 170, 240));
++        m_defaultPalette.setBrush(QPalette::LinkVisited, QColor(186, 150, 240));
++    }
++
+     m_defaultPalette.setBrush(QPalette::Disabled, QPalette::Text, disabledText);
+     m_defaultPalette.setBrush(QPalette::Disabled, QPalette::WindowText, disabledText);
+     m_defaultPalette.setBrush(QPalette::Disabled, QPalette::ButtonText, disabledText);

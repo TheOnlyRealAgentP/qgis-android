@@ -1,0 +1,35 @@
+--- a/src/gui/qgsproxystyle.cpp
++++ b/src/gui/qgsproxystyle.cpp
+@@ -22,6 +22,7 @@
+ #include <QStyleFactory>
+ #include <QStyle>
+ #include <QStyleOption>
++#include <QAbstractScrollArea>
+ #include <QAbstractSpinBox>
+ #include <QApplication>
+ #include <QDockWidget>
+@@ -145,6 +146,14 @@
+   QProxyStyle::drawPrimitive( element, option, painter, widget );
+ }
+ 
++void QgsAppStyle::drawComplexControl( QStyle::ComplexControl control, const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget ) const
++{
++  // Qt colors a scroll bar after the list it belongs to. The page list of a dialog is see-through, and "no color" comes out black.
++  const QAbstractScrollArea *area = control == CC_ScrollBar && widget && widget->parent() ? qobject_cast<const QAbstractScrollArea *>( widget->parent()->parent() ) : nullptr;
++  const bool seeThrough = area && area->palette().brush( QPalette::Base ).style() == Qt::NoBrush;
++  QProxyStyle::drawComplexControl( control, option, painter, seeThrough ? nullptr : widget );
++}
++
+ QIcon QgsAppStyle::standardIcon( QStyle::StandardPixmap icon, const QStyleOption *option, const QWidget *widget ) const
+ {
+   // the style's own panel buttons are pictures of 10 pixels
+--- a/src/gui/qgsproxystyle.h
++++ b/src/gui/qgsproxystyle.h
+@@ -58,6 +58,7 @@
+     int pixelMetric( QStyle::PixelMetric metric, const QStyleOption *option, const QWidget *widget ) const override;
+     QSize sizeFromContents( QStyle::ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget ) const override;
+     void drawPrimitive( QStyle::PrimitiveElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget ) const override;
++    void drawComplexControl( QStyle::ComplexControl control, const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget ) const override;
+     QIcon standardIcon( QStyle::StandardPixmap icon, const QStyleOption *option, const QWidget *widget ) const override;
+     QRect subControlRect( QStyle::ComplexControl control, const QStyleOptionComplex *option, QStyle::SubControl subControl, const QWidget *widget ) const override;
+ 

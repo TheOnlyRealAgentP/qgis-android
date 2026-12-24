@@ -1,0 +1,157 @@
+--- a/python/PyQt/CMakeLists.txt
++++ b/python/PyQt/CMakeLists.txt
+@@ -3,6 +3,7 @@
+ set(PYQT_COMPAT_FILES
+   __init__.py
+   common.py
++  qt5names.py
+   QtWidgets.py
+   QtCore.py
+   QtGui.py
+--- a/python/PyQt/PyQt/Qsci.py.in
++++ b/python/PyQt/PyQt/Qsci.py.in
+@@ -22,3 +22,7 @@
+ __copyright__ = '(C) 2015, Matthias Kuhn'
+ 
+ from PyQt@QT_VERSION_MAJOR@.Qsci import *
++
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/QtCore.py.in
++++ b/python/PyQt/PyQt/QtCore.py.in
+@@ -194,3 +194,7 @@
+     Qt.WindowFlags = lambda flags=0: Qt.WindowType(flags)
+ else:
+     NULL = QVariant(QVariant.Int)
++
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/QtGui.py.in
++++ b/python/PyQt/PyQt/QtGui.py.in
+@@ -96,3 +96,7 @@
+   QTextDocument.MarkdownFeatures = lambda flags=0: QTextDocument.MarkdownFeature(flags)
+   QTextItem.RenderFlags = lambda flags=0: QTextItem.RenderFlag(flags)
+   QTextOption.Flags = lambda flags=0: QTextOption.Flag(flags)
++
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/QtNetwork.py.in
++++ b/python/PyQt/PyQt/QtNetwork.py.in
+@@ -37,3 +37,6 @@
+ 
+     QNetworkRequest.setAttribute = install_extended_enum_wrapper(QNetworkRequest.setAttribute)
+ 
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/QtPrintSupport.py.in
++++ b/python/PyQt/PyQt/QtPrintSupport.py.in
+@@ -27,3 +27,7 @@
+ if @QT_VERSION_MAJOR@ == 6:
+     # patch back in Qt flags removed in PyQt
+     QAbstractPrintDialog.PrintDialogOptions = lambda flags=0: QAbstractPrintDialog.PrintDialogOption(flags)
++
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/Qt.py.in
++++ b/python/PyQt/PyQt/Qt.py.in
+@@ -22,4 +22,10 @@
+ __copyright__ = '(C) 2016, Marco Bernasocchi'
+ 
+ 
+-from PyQt@QT_VERSION_MAJOR@.Qt import *
++from .QtCore import *
++from .QtGui import *
++from .QtWidgets import *
++from .QtNetwork import *
++from .QtPrintSupport import *
++from .QtSvg import *
++from .QtXml import *
+--- a/python/PyQt/PyQt/QtSql.py.in
++++ b/python/PyQt/PyQt/QtSql.py.in
+@@ -28,3 +28,6 @@
+   # patch back in Qt flags removed in PyQt
+   QSql.ParamType = lambda flags=0: QSql.ParamTypeFlag(flags)
+ 
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/QtSvg.py.in
++++ b/python/PyQt/PyQt/QtSvg.py.in
+@@ -22,3 +22,7 @@
+ __copyright__ = '(C) 2016, Juergen E. Fischer'
+ 
+ from PyQt@QT_VERSION_MAJOR@.QtSvg import *
++
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/QtTest.py.in
++++ b/python/PyQt/PyQt/QtTest.py.in
+@@ -22,3 +22,7 @@
+ __copyright__ = '(C) 2016, Juergen E. Fischer'
+ 
+ from PyQt@QT_VERSION_MAJOR@.QtTest import *
++
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/QtWidgets.py.in
++++ b/python/PyQt/PyQt/QtWidgets.py.in
+@@ -68,3 +68,7 @@
+   QTextEdit.AutoFormatting = lambda flags=0: QTextEdit.AutoFormattingFlag(flags)
+   QTreeWidgetItemIterator.IteratorFlags = lambda flags=0: QTreeWidgetItemIterator.IteratorFlag(flags)
+   QWizard.WizardOptions = lambda flags=0: QWizard.WizardOption(flags)
++
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/PyQt/PyQt/QtXml.py.in
++++ b/python/PyQt/PyQt/QtXml.py.in
+@@ -22,3 +22,7 @@
+ __copyright__ = '(C) 2016, Juergen E. Fischer'
+ 
+ from PyQt@QT_VERSION_MAJOR@.QtXml import *
++
++from .qt5names import add_to as _add_qt5_names
++
++_add_qt5_names(__name__)
+--- a/python/utils.py
++++ b/python/utils.py
+@@ -37,6 +37,7 @@
+ from qgis.PyQt.QtWidgets import QPushButton, QApplication
+ from qgis.core import Qgis, QgsMessageLog, qgsfunction, QgsMessageOutput
+ from qgis.gui import QgsMessageBar
++from qgis.PyQt.qt5names import add_to_qgis
+ 
+ import os
+ import sys
+@@ -51,6 +52,8 @@
+ 
+ import builtins
+ 
++add_to_qgis()
++
+ builtins.__dict__["unicode"] = str
+ builtins.__dict__["basestring"] = str
+ builtins.__dict__["long"] = int
+@@ -1068,14 +1071,7 @@
+             )
+         )
+         raise ImportError(msg)
+-    elif qt_version == 6 and "PyQt5" in name:
+-        msg = (
+-            "PyQt5 classes cannot be imported in a QGIS build based on Qt6.\n"
+-            "Use {} or preferably the version independent {} import instead (where available).".format(
+-                name.replace("PyQt5", "PyQt6"), name.replace("PyQt5", "qgis.PyQt")
+-            )
+-        )
+-        raise ImportError(msg)
++    # In a Qt 6 build qgis.PyQt.qt5names answers for PyQt5
+ 
+     if os.name == "nt" and sys.version_info < (3, 8):
+         global _hasAddDllDirectory

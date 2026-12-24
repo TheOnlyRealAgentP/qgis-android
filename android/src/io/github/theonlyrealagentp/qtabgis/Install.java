@@ -83,7 +83,8 @@ final class Install {
         File bin = new File(prefix(c), "bin");
         bin.mkdirs();
         for (String tool : read(c.getAssets().open("desktop.tools")).split("\n")) {
-            if (!tool.isEmpty()) symlink(libs + "/libtool_" + tool + ".so", new File(bin, tool));
+            String[] n = tool.split("=");   // "gdalwarp", or "gdal_merge.py=python3": another name for the same program
+            if (!tool.isEmpty()) symlink(libs + "/libtool_" + n[n.length - 1] + ".so", new File(bin, n[0]));
         }
     }
 

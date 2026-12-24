@@ -1,0 +1,19 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1274,6 +1274,16 @@
+ 
+ if (WITH_CORE)
+   add_subdirectory(src)
++  if (ANDROID)
++    # Android loads these libraries one by one, and each would use its own copy of the types they share. Then
++    # dynamic_cast fails between them, and Python's "except QgsCsException" never matches. Marked as global,
++    # the first copy is the one that all of them use, as on a desktop.
++    foreach(_lib qgis_core qgis_gui qgis_analysis qgis_3d)
++      if (TARGET ${_lib})
++        target_link_options(${_lib} PRIVATE "LINKER:-z,global")
++      endif()
++    endforeach()
++  endif()
+   add_subdirectory(images)
+   add_subdirectory(resources)
+   add_subdirectory(i18n)

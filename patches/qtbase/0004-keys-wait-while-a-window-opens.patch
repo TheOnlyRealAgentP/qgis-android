@@ -1,0 +1,15 @@
+--- a/src/plugins/platforms/android/qandroidplatformwindow.cpp
++++ b/src/plugins/platforms/android/qandroidplatformwindow.cpp
+@@ -180,7 +180,11 @@
+     if (geometry().isEmpty() || screen()->availableGeometry().isEmpty())
+         return;
+ 
+-    QPlatformWindow::setVisible(visible);
++    // What QPlatformWindow::setVisible() does, except that keys and touches wait for their turn. A window
++    // that opens while a key is being handled (a completion list, a code hint) would otherwise
++    // let the next key in before the first one is done.
++    QWindowSystemInterface::handleExposeEvent(window(), QRect(QPoint(), geometry().size()));
++    QWindowSystemInterface::flushWindowSystemEvents(QEventLoop::ExcludeUserInputEvents);
+ }
+ 
+ void QAndroidPlatformWindow::setWindowState(Qt::WindowStates state)

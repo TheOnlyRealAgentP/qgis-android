@@ -1,0 +1,83 @@
+--- a/src/app/layout/qgslayoutdesignerdialog.cpp
++++ b/src/app/layout/qgslayoutdesignerdialog.cpp
+@@ -943,7 +943,7 @@
+   mShortcutsDialog = new QgsConfigureShortcutsDialog( this, mShortcutsManager );
+   connect( mActionKeyboardShortcuts, &QAction::triggered, mShortcutsDialog, &QDialog::show );
+ 
+-  addToolBar( QgsTouchMode::instance()->createToolBar( this ) );
++  addToolBar( Qt::RightToolBarArea, QgsTouchMode::instance()->createToolBar( this ) );
+   restoreWindowState();
+ 
+   //listen out to status bar updates from the view
+--- a/src/app/qgisapp.cpp
++++ b/src/app/qgisapp.cpp
+@@ -1793,7 +1793,7 @@
+   mSplash->showMessage( tr( "Restoring window state" ), Qt::AlignHCenter | Qt::AlignBottom, splashTextColor );
+   qApp->processEvents();
+   startProfile( tr( "Restore window state" ) );
+-  addToolBar( QgsTouchMode::instance()->createToolBar( this ), Qt::TopToolBarArea );
++  addToolBar( QgsTouchMode::instance()->createToolBar( this ), Qt::RightToolBarArea );
+   restoreWindowState();
+   endProfile();
+ 
+--- a/src/gui/qgsproxystyle.cpp
++++ b/src/gui/qgsproxystyle.cpp
+@@ -16,11 +16,13 @@
+ #include "qgsproxystyle.h"
+ 
+ #include "qgis.h"
++#include "qgsapplication.h"
+ #include "qgsimageoperation.h"
+ #include "qgstouchmode.h"
+ 
+ #include <QAbstractSpinBox>
+ #include <QApplication>
++#include <QDockWidget>
+ #include <QString>
+ #include <QStyle>
+ #include <QStyleFactory>
+@@ -131,6 +133,33 @@
+   return QgsTouchMode::isActive() ? QgsTouchMode::sizeFromContents( type, option, value, widget ) : value;
+ }
+ 
++void QgsAppStyle::drawPrimitive( QStyle::PrimitiveElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget ) const
++{
++  if ( QgsTouchMode::isActive() && element == PE_IndicatorBranch && ( option->state & State_Children ) )
++  {
++    // the arrow that opens a branch, big enough to see and to hit
++    QStyleOption arrow( *option );
++    const int size = std::min( { 18, option->rect.width(), option->rect.height() } );
++    arrow.rect = QRect( 0, 0, size, size );
++    arrow.rect.moveCenter( option->rect.center() );
++    arrow.state |= State_Enabled;
++    const PrimitiveElement closed = option->direction == Qt::LeftToRight ? PE_IndicatorArrowRight : PE_IndicatorArrowLeft;
++    proxy()->drawPrimitive( option->state & State_Open ? PE_IndicatorArrowDown : closed, &arrow, painter, widget );
++    return;
++  }
++  QProxyStyle::drawPrimitive( element, option, painter, widget );
++}
++
++QIcon QgsAppStyle::standardIcon( QStyle::StandardPixmap icon, const QStyleOption *option, const QWidget *widget ) const
++{
++  // the style's own panel buttons are pictures of 10 pixels
++  if ( QgsTouchMode::isActive() && icon == SP_DockWidgetCloseButton )
++    return QgsApplication::getThemeIcon( QStringLiteral( "/mIconClose.svg" ) );
++  if ( QgsTouchMode::isActive() && icon == SP_TitleBarNormalButton && qobject_cast<const QDockWidget *>( widget ) )
++    return QgsApplication::getThemeIcon( QStringLiteral( "/mDockify.svg" ) );
++  return QProxyStyle::standardIcon( icon, option, widget );
++}
++
+ QRect QgsAppStyle::subControlRect( QStyle::ComplexControl control, const QStyleOptionComplex *option, QStyle::SubControl subControl, const QWidget *widget ) const
+ {
+   QRect rect = QProxyStyle::subControlRect( control, option, subControl, widget );
+--- a/src/gui/qgsproxystyle.h
++++ b/src/gui/qgsproxystyle.h
+@@ -58,6 +58,8 @@
+     void polish( QWidget *widget ) override;
+     int pixelMetric( QStyle::PixelMetric metric, const QStyleOption *option, const QWidget *widget ) const override;
+     QSize sizeFromContents( QStyle::ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget ) const override;
++    void drawPrimitive( QStyle::PrimitiveElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget ) const override;
++    QIcon standardIcon( QStyle::StandardPixmap icon, const QStyleOption *option, const QWidget *widget ) const override;
+     QRect subControlRect( QStyle::ComplexControl control, const QStyleOptionComplex *option, QStyle::SubControl subControl, const QWidget *widget ) const override;
+ 
+     QString baseStyle() const { return mBaseStyle; }

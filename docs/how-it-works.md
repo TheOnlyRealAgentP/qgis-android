@@ -27,6 +27,17 @@ set("PROJ_DATA", share + "/proj");
 set("PATH", prefix + "/bin:" + System.getenv("PATH"));   // Processing starts GDAL's tools from here
 ```
 
+On Chromebooks and emulators with an Intel processor, Android translates ARM programs while they run. The translated
+part has a C library and an environment of its own, so it saw none of these values and started without Python and
+plugins. A few lines of C set them there as well:
+
+```c
+// android/native/environment.c
+const char *n = (*env)->GetStringUTFChars(env, name, 0), *v = (*env)->GetStringUTFChars(env, value, 0);
+if (n && v)
+  setenv(n, v, 1);
+```
+
 QGIS already reads `QGIS_PREFIX_PATH`, so its own path code is unchanged. After that,
 `super.onCreate()` lets Qt load `libqgis.so` and call the same `main()` the desktop uses.
 
@@ -47,8 +58,19 @@ remade at each start:
 // android/src/.../Install.java
 symlink(libs, new File(prefix(c), "lib"));
 for (String tool : read(c.getAssets().open("desktop.tools")).split("\n")) {
-    if (!tool.isEmpty()) symlink(libs + "/libtool_" + tool + ".so", new File(bin, tool));
+    String[] n = tool.split("=");   // "gdalwarp", or "gdal_merge.py=python3": another name for the same program
+    if (!tool.isEmpty()) symlink(libs + "/libtool_" + n[n.length - 1] + ".so", new File(bin, n[0]));
 }
+```
+
+Scripts are not programs, so Android won't start `gdal_merge.py`. A small one written in C stands in for all of
+them. It looks at the name it was started with and runs that module, or acts as plain `python3` for plugins:
+
+```c
+// android/native/python3.c
+if (strncmp(name, "python", 6) == 0)
+  return Py_BytesMain(argc, argv);
+snprintf(module, sizeof module, "osgeo_utils.%s", name);
 ```
 
 An update unpacks into `desktop.new` and swaps it in only when every file is there, so an interrupted
@@ -76,7 +98,118 @@ dialogs show real folders:
 +#endif
 ```
 
-## 4. Python, plugins and Processing
+### One copy of every type
+
+C++ describes each class in a small record, and `catch` and `dynamic_cast` compare the addresses of those records.
+Desktop Linux merges the copies that different libraries carry. Android gives every library that is loaded
+separately its own. A rule-based style then "doesn't implement a graphical interface", and a plugin gets
+`Exception: unknown` in place of a QGIS error. The four main libraries are therefore marked global, so all
+others use their copy:
+
+```cmake
+# patches/common/0015
+target_link_options(${_lib} PRIVATE "LINKER:-z,global")
+```
+
+## 4. Touch
+
+QGIS expects a mouse, a wheel and a right button. `qgis-additions/src/gui/qgstouchmode.cpp` gives fingers
+the same reach, and leaves mouse and pen events alone. It is one event filter for the whole application,
+on by default, with a switch at **View ▸ Touch Mode**.
+
+| Fingers | What happens |
+|---|---|
+| Tap, double tap | Click, double click |
+| One finger on a map or layout | Works the current tool: pan, select, digitize, measure |
+| Two fingers | Move and zoom, whatever the tool |
+| Two-finger tap | Zoom out |
+| Long press | Right click: finishes a line, opens a layer's menu |
+| Swipe on a list, table, panel or code | Scrolls it |
+| Hold a moment, then move | Drags, for example to reorder layers |
+| Back | Closes the dialog or cancels the tool. It never quits |
+
+When a finger comes down on a list, nobody knows yet whether it is a tap, a swipe, a drag or a long press.
+So the press is kept back until the finger tells:
+
+```cpp
+case State::Pending:
+  if ( distance( mPress->globalPosition(), global ) <= MOVE_DISTANCE )
+    return true;                                    // still only wobbling
+  mHoldTimer.stop();
+  if ( mArea && mPressed.elapsed() < DRAG_DELAY )   // moved at once: scroll
+  {
+    mState = State::Scrolling;
+    toScroller( QScroller::InputMove );
+    return true;
+  }
+  toScroller( QScroller::InputRelease );
+  deliverPress();                                   // held first: hand the press on, and drag
+  return false;
+```
+
+On a map, both fingers' place on the ground has to stay under them. The picture follows the fingers, and
+QGIS is asked for the new extent once, when they lift:
+
+```cpp
+const QgsPointXY from = mapToPixel->toMapCoordinates( mPinchStart.x(), mPinchStart.y() );
+const QgsPointXY to = mapToPixel->toMapCoordinates( mPinchCenter.x(), mPinchCenter.y() );
+QgsRectangle extent = canvas->mapSettings().extent();
+extent.scale( 1 / scale, &from );
+extent += QgsVector( ( from.x() - to.x() ) / scale, ( from.y() - to.y() ) / scale );
+canvas->setExtent( extent, true );
+```
+
+Rows, menus, buttons, check boxes, scroll bars and the borders between panels are drawn larger by the
+application style (`patches/*/0012-touch-mode.patch`), so every dialog and plugin gets it without changes.
+
+`tests/touch` runs the same source on a computer, with real Qt touch events:
+
+```bash
+qt-cmake -S tests/touch -B build/touch -G Ninja && cmake --build build/touch && ctest --test-dir build/touch
+```
+
+### Windows and the keyboard
+
+Android draws no frames around windows, so dialogs had no title and couldn't be moved or closed with a tap. Touch
+mode adds a title bar, opens large dialogs at 80% of the screen or more, and keeps them on it.
+
+The on-screen keyboard takes half of the screen. The panels together ask for more height than what is left, and a
+window that can't get that low loses its lower end, where the typing happens. Once the keyboard has been seen, the
+panels share what there is:
+
+```cpp
+connect( QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, window, [window] {
+  window->setMinimumHeight( 1 );
+```
+
+Small tablets have the same problem with the width. A window that once asked for more than the screen has would keep
+its right side out of reach, so it is set back to the screen's width. A narrow status bar leaves out its captions, and
+below 900 points magnifier and rotation too:
+
+```cpp
+if ( window && window->isWindow() && window->width() > window->screen()->availableGeometry().width() )
+{
+  window->setMinimumWidth( 1 );
+  QTimer::singleShot( 0, window, [window] { window->resize( window->screen()->availableGeometry().width(), window->height() ); } );
+}
+```
+
+### Typing
+
+Android hands over typed text while its own thread waits for the app. If that text opens a window, such as
+the Python console's list of suggestions, Qt 6.11 asks the waiting thread for a surface to draw on, sees it
+can't have one, and aborts. `patches/qtbase/0001` asks for it and carries on; the window is drawn when the
+surface arrives.
+
+```diff
+ if (!protector.acquire()) {
+-    qFatal("Failed to acquire deadlock protector for %s.", funcName);
++    createSurface();
+     return m_eglSurface;
+ }
+```
+
+## 5. Python, plugins and Processing
 
 Plugins need CPython, PyQt6 and QGIS's own bindings, all compiled for ARM.
 
@@ -92,7 +225,26 @@ found = re.findall(r'(if \(sizeof[^;]*?\)\s*)?out << "([^"]*)"', main)
 
 The result for Android is that only `PyQt_XCB` and `PyQt_Wayland` are off.
 
-## 5. Packing
+NumPy, SciPy, pandas, matplotlib, shapely, pyproj, Pillow, psycopg2 and lxml come with the app, because Android can't
+compile them on the spot. `build-python-packages.sh` builds them.
+
+### Plugins written for Qt 5
+
+QGIS 3.44 runs on Qt 5 on most desktops, and its plugins are written for that. This build has only Qt 6, where
+many names moved: `Qt.AlignLeft` became `Qt.AlignmentFlag.AlignLeft`, `QAction` left `QtWidgets`, `exec_()` is gone.
+Half of the popular plugins stopped at their first line. `qt5names.py` puts the old names back before any plugin is
+loaded. The second line lets `start("prog a b")` split the text into program and arguments again:
+
+```python
+_same(m.QProcess, "error_", "error")
+m.QProcess.start = _start(m.QProcess.start, m.QProcess.startCommand)
+_new(m.QTextStream, "setCodec", _set_codec)
+```
+
+Of the 160 most downloaded plugins for 3.44, 130 load with it, about twice as many as without. The current version
+doesn't have this layer: QGIS 4 plugins use the new names.
+
+## 6. Packing
 
 `collect.py` starts from QGIS and follows every library's dependencies. Android ignores versioned names, so
 they are renamed and every reference is updated:
@@ -105,15 +257,29 @@ def plain(name):
     return RENAME.get(name, name)
 ```
 
+Six libraries have the same name as one of Android's own: `curl`, `jpeg`, `lz4`, `lzma`, `tinyxml2` and `xml2`. Inside the
+app that is no problem. But a program it starts looks in the app's folder first, and hands ours to Android's
+libraries, which then don't load. `gdalwarp` ended before it began. They are called `libxml2_app.so` and so on now.
+
+Compilers write the full name of every source file into a library, and with it the name of whoever built it. The
+names are replaced by others of the same length, so nothing inside the library moves. If one is left, packing stops:
+
+```python
+SWAP = {home: home[:-len(user)] + (b'build' * len(user))[:len(user)], kernel: b'x86_64'.ljust(len(kernel))}
+if home in blob or b'/' + user + b'/' in blob:
+    sys.exit(f'{p} still names the user of this computer')
+```
+
 It stops with an error if a library is missing, and lists any that aren't aligned to 16 KB pages, which
 Google Play requires.
 
-## 6. What differs from desktop QGIS
+## 7. What differs from desktop QGIS
 
 | Feature | Why |
 |---|---|
 | HTML frames in layouts, HTML to PDF, documentation panel | Need Qt WebEngine, which doesn't exist for Android |
 | GRASS tools | GRASS is a separate program that hasn't been ported |
 | OpenCL acceleration | Off for now |
+| 3D view | Its shaders are written for desktop OpenGL |
 
 QField's build removes three Processing tools (snap geometries, B3DM to glTF, glTF to vector). This one keeps them.

@@ -1,0 +1,15 @@
+--- a/src/plugins/platforms/android/qandroidplatformopenglwindow.cpp
++++ b/src/plugins/platforms/android/qandroidplatformopenglwindow.cpp
+@@ -65,7 +65,11 @@
+         static constexpr char funcName[] = "QAndroidPlatformOpenGLWindow::eglSurface()";
+         QtAndroidPrivate::AndroidDeadlockProtector protector(funcName);
+         if (!protector.acquire()) {
+-            qFatal("Failed to acquire deadlock protector for %s.", funcName);
++            // The Android thread is waiting for this one: it is handing over text from the
++            // on-screen keyboard, and that text just opened a window (a completion list). It can't
++            // create the Surface before we return, so ask for it and carry on without one. The
++            // window is exposed, and painted, as soon as the Surface arrives.
++            createSurface();
+             return m_eglSurface;
+         }
+ 
