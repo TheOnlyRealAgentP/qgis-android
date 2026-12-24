@@ -1,0 +1,16 @@
+--- a/src/app/qgisapp.cpp
++++ b/src/app/qgisapp.cpp
+@@ -3267,6 +3267,13 @@
+   connect( mActionQgisHomePage, &QAction::triggered, this, &QgisApp::helpQgisHomePage );
+   connect( mActionCheckQgisVersion, &QAction::triggered, this, &QgisApp::checkQgisVersion );
+   connect( mActionAbout, &QAction::triggered, this, &QgisApp::about );
++#ifdef Q_OS_ANDROID
++  // Google Play wants the privacy policy to be reachable inside the application
++  QAction *privacyAction = new QAction( tr( "Privacy Policy" ), this );
++  privacyAction->setObjectName( QStringLiteral( "mActionPrivacyPolicy" ) );
++  connect( privacyAction, &QAction::triggered, this, [this] { openURL( QStringLiteral( "https://harrisonpstewart.com/qtabgis/privacy.html" ), false ); } );
++  mHelpMenu->insertAction( mActionAbout, privacyAction );
++#endif
+   connect( mActionSponsors, &QAction::triggered, this, &QgisApp::sponsors );
+ 
+   connect( mActionShowPinnedLabels, &QAction::toggled, this, &QgisApp::showPinnedLabels );

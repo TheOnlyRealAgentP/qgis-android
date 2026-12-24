@@ -22,7 +22,7 @@ public class SetupActivity extends Activity {
     private static final String ASKED = "asked_for_files";
     private TextView text;
     private ProgressBar bar;
-    private Button allow, skip;
+    private Button allow, skip, privacy;
     private boolean unpacked, asking;
 
     @Override
@@ -51,10 +51,13 @@ public class SetupActivity extends Activity {
         skip = new Button(this);
         skip.setText(R.string.not_now);
         skip.setOnClickListener(v -> start());
+        privacy = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        privacy.setText(R.string.privacy);
+        privacy.setOnClickListener(v -> openPrivacy());
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(pad * 14, LinearLayout.LayoutParams.WRAP_CONTENT);
         wide.topMargin = pad / 2;
         box.addView(text, new LinearLayout.LayoutParams(wide));
-        for (View v : new View[] {bar, allow, skip}) { v.setVisibility(View.GONE); box.addView(v, new LinearLayout.LayoutParams(wide)); }
+        for (View v : new View[] {bar, allow, skip, privacy}) { v.setVisibility(View.GONE); box.addView(v, new LinearLayout.LayoutParams(wide)); }
         setContentView(box);
     }
 
@@ -82,6 +85,15 @@ public class SetupActivity extends Activity {
         text.setText(R.string.files_why);
         allow.setVisibility(View.VISIBLE);
         skip.setVisibility(View.VISIBLE);
+        privacy.setVisibility(View.VISIBLE);
+    }
+
+    private void openPrivacy() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.privacy_url))));
+        } catch (android.content.ActivityNotFoundException e) {
+            text.setText(R.string.privacy_url); // no browser: show the address instead
+        }
     }
 
     private void openSettings() {

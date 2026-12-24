@@ -5,5 +5,7 @@
     <string name="files_why">To open and save maps and data in your own folders, this app needs access to files on this device. It never uploads them. You can change this later in Android\'s settings.</string>
     <string name="allow">Allow file access</string>
     <string name="not_now">Not now</string>
+    <string name="privacy">Privacy policy</string>
+    <string name="privacy_url" translatable="false">https://harrisonpstewart.com/qtabgis/privacy.html</string>
     <string name="failed">Set-up didn\'t finish: %1$s\n\nCheck that there is enough free space, then open the app again.</string>
 </resources>

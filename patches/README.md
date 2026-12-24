@@ -40,4 +40,6 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 
 `0017` gives the scroll bar beside the pages of a dialog its normal color. That list is see-through, and Qt took "no color" for black.
 
+`0018` adds *Privacy Policy* to the Help menu, on Android only. Google Play wants the policy to be reachable inside the app, so the first-start screen links it too.
+
 `python/scipy.patch` leaves out a call that Android only has from version 16 on.
