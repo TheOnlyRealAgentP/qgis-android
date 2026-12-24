@@ -50,6 +50,9 @@ QGIS already reads `QGIS_PREFIX_PATH`, so its own path code is unchanged. After 
 | `/usr/bin/gdalwarp` | `files/desktop/bin/gdalwarp`, a link to `libtool_gdalwarp.so` |
 | `~/.local/share/QGIS` | `files/QGIS`, kept across updates |
 
+"Home" in the file dialogs is the shared storage. If someone refuses file access it is `Android/data/<app>/files`, which
+needs no permission and can still be reached from a computer over USB.
+
 Two of those are links because of Android's rules. Programs may only run from the library folder, only
 files called `lib*.so` are installed there, and the folder moves on every update. So the links are
 remade at each start:
@@ -187,10 +190,11 @@ its right side out of reach, so it is set back to the screen's width. A narrow s
 below 900 points magnifier and rotation too:
 
 ```cpp
-if ( window && window->isWindow() && window->width() > window->screen()->availableGeometry().width() )
+const int width = window->screen()->availableGeometry().width();
+if ( window->width() > width )
 {
-  window->setMinimumWidth( 1 );
-  QTimer::singleShot( 0, window, [window] { window->resize( window->screen()->availableGeometry().width(), window->height() ); } );
+  window->setMinimumWidth( 1 );      // its parts share what there is
+  window->resize( width, window->height() );
 }
 ```
 
@@ -272,6 +276,9 @@ if home in blob or b'/' + user + b'/' in blob:
 
 It stops with an error if a library is missing, and lists any that aren't aligned to 16 KB pages, which
 Google Play requires.
+
+QGIS 3 draws maps as if every monitor had 72 dots per inch, unless told to look. On a tablet that makes labels tiny
+and the scale wrong, so `collect.py` turns on its own option for it, *Respect screen DPI*. QGIS 4 does that by itself.
 
 ## 7. What differs from desktop QGIS
 

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="SetupTheme" parent="@android:style/Theme.DeviceDefault.DayNight" />
+    <style name="SetupTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowLightStatusBar">@bool/light</item>
+    </style>
     <!-- The window belongs to the desktop: its own menu bar is at the top, not Android's title bar -->
     <style name="DesktopTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>

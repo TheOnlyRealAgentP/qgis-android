@@ -386,6 +386,18 @@ static void fitStatusBar( QMainWindow *window )
     search->setMinimumWidth( window->width() >= 1200 ? width : std::min( width, window->width() / 6 ) );
   }
 }
+
+//! A main window that once needed more room than the screen has would keep that width, with its right side out of reach
+static void fitToScreen( QMainWindow *window )
+{
+  const int width = window->screen()->availableGeometry().width();
+  if ( window->width() > width )
+  {
+    window->setMinimumWidth( 1 );      // its parts share what there is
+    window->resize( width, window->height() );
+  }
+  fitStatusBar( window );
+}
 #endif
 
 static void fitToScreen( QDialog *dialog )
@@ -419,18 +431,12 @@ bool QgsTouchMode::eventFilter( QObject *object, QEvent *event )
       return true;
     }
   }
-  // A main window that once needed more room than the screen has would keep that width, with its right side out of
-  // reach. It gets the width of the screen, and its parts share that.
-  if ( event->type() == QEvent::Resize && object->isWidgetType() )
+  // Asked again when the window is ready for use: at the start its size can come before the size of the screen
+  if ( ( event->type() == QEvent::Resize || event->type() == QEvent::WindowActivate ) && object->isWidgetType() )
   {
     QMainWindow *window = qobject_cast<QMainWindow *>( object );
     if ( window && window->isWindow() )
-      fitStatusBar( window );
-    if ( window && window->isWindow() && window->width() > window->screen()->availableGeometry().width() )
-    {
-      window->setMinimumWidth( 1 );
-      QTimer::singleShot( 0, window, [window] { window->resize( window->screen()->availableGeometry().width(), window->height() ); } );
-    }
+      QTimer::singleShot( 0, window, [window] { fitToScreen( window ); } );
   }
 #endif
 

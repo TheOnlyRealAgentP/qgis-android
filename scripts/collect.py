@@ -163,6 +163,13 @@ if plugins:
     with open(data / 'share/qgis/resources/qgis_global_settings.ini', 'a') as f:
         f.write('\n[PythonPlugins]\n' + ''.join(f'{p.stem}=true\n' for p in plugins))
 
+if version.startswith('3.'):
+    # QGIS 4 draws maps for the real resolution of the screen. QGIS 3 can, but takes an old monitor for granted unless
+    # told otherwise, and everything on the map gets tiny. Settings > Options > Canvas and Legend has the switch.
+    ini = data / 'share/qgis/resources/qgis_global_settings.ini'
+    text = ini.read_text()
+    ini.write_text(text.replace('[gui]\n', '[gui]\nrespect-screen-dpi=true\n', 1) if '[gui]\n' in text else text + '\n[gui]\nrespect-screen-dpi=true\n')
+
 modules = [p for p in data.rglob('*.so') if is_elf(p)]
 for m in modules:
     m.chmod(0o755)

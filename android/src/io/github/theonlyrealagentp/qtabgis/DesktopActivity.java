@@ -36,10 +36,11 @@ public class DesktopActivity extends QtActivity {
             set("PROJ_DATA", share + "/proj");
             set("SSL_CERT_FILE", share + "/ssl/cacert.pem");
             set("CURL_CA_BUNDLE", share + "/ssl/cacert.pem");
-            // "Home" in the file dialogs and the Browser is the user's own storage; settings and caches stay inside the app
-            File own = getFilesDir();
+            // "Home" in the file dialogs and the Browser is the user's own storage; settings and caches stay inside the app.
+            // Without file access it is Android/data/APP/files, which a computer can reach over USB.
+            File own = getFilesDir(), reachable = getExternalFilesDir(null);
             boolean files = Build.VERSION.SDK_INT >= 30 ? Environment.isExternalStorageManager() : checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
-            set("HOME", files ? "/sdcard" : own.getPath());
+            set("HOME", files ? "/sdcard" : (reachable != null ? reachable : own).getPath());
             set("XDG_CONFIG_HOME", own + "/config");
             set("XDG_DATA_HOME", own + "/data");
             set("XDG_CACHE_HOME", getCacheDir().getPath());

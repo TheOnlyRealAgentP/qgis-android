@@ -16,11 +16,17 @@ patches in `patches/`. Exact versions of everything are in `versions.env`.
 
 ![A 100-year flood depth map open in QGIS 4.4.1](docs/images/qgis-4.4.1-flood-map-tablet.jpg)
 
-*QGIS 4.4.1 on a Galaxy Tab S11 Ultra, with a flood depth map. Every picture here is a real screenshot from that tablet, cropped to the app.*
+*QGIS 4.4.1 on a Galaxy Tab S11 Ultra, with a flood depth map. All pictures are real screenshots, cropped to the app.*
 
 | Print layouts, exported to PDF on the tablet | The Processing toolbox |
 |---|---|
 | ![Print layout](docs/images/qgis-4.4.1-print-layout-tablet.jpg) | ![Processing toolbox](docs/images/qgis-4.4.1-processing-tablet.jpg) |
+
+| The LTS with the HAND flood plugin | The LTS with a topographic map |
+|---|---|
+| ![HAND flood modeler](docs/images/qgis-3.44.17-hand-flood-modeler.jpg) | ![Topographic map](docs/images/qgis-3.44.17-topography.jpg) |
+
+*The LTS pictures come from the same app package on an emulated 11-inch tablet.*
 
 ## What works
 
@@ -30,6 +36,7 @@ patches in `patches/`. Exact versions of everything are in `versions.env`.
 | Print layouts and PDF export | Yes, 17 sheets made on the tablet | Yes |
 | Processing toolbox, Python console, plugins | Yes | Yes; 130 of the 160 most downloaded plugins load |
 | [Touch mode](docs/how-it-works.md#4-touch) | Yes | Yes |
+| Small tablets, portrait, Intel processors as in many Chromebooks | Tried on an emulator | Same |
 | 3D view | No: its shaders are still for desktop OpenGL | No |
 | GRASS, web pages in layouts | No | No |
 
