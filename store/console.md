@@ -5,7 +5,7 @@ Both apps get the same answers. Texts come from `listing/`, pictures from `graph
 | Page | Answer |
 |---|---|
 | App or game, price | App, free |
-| Category, tags | Productivity; maps, tools |
+| Category, tags | Productivity; Maps & navigation, Productivity, Tools |
 | Website | The source repository |
 | Privacy policy | `qtabgis/privacy.html` on the developer's website |
 | App access | All parts work without an account |
@@ -28,12 +28,22 @@ servers get requests because the user added that layer, which Google counts as t
 
 Core purpose: **file management of documents** (project files that refer to other files by path).
 
-> qTabGIS is the QGIS desktop application. A QGIS project (.qgz) stores the paths of the data it uses: rasters, GeoPackages,
-> shapefiles with their .shx, .dbf and .prj parts, styles and pictures, often in several folders and on an SD card. Opening
-> one project means opening all those files directly by path, and libraries such as GDAL and SQLite need real file paths with
-> neighboring files beside them (journals, indexes, world files). The Storage Access Framework gives access to one picked
-> document or folder at a time through content links, which these libraries can't open, and MediaStore doesn't cover GIS
-> formats. The permission is optional: people who say no can still work in the app's own folder. Files are never uploaded.
+The form (App content, "All files access permission") appears once a package is uploaded. Usage: **Core functionality** only.
+The video link is optional. Each text may have 500 characters.
+
+**Feature that needs it:**
+
+> Opening and saving GIS projects (document and file management). A project (.qgz) lists, by path, the rasters, GeoPackages,
+> shapefiles with .shx, .dbf and .prj parts, styles and pictures it uses, often in several folders or on an SD card. The user
+> picks a project, and qTabGIS opens and edits all of these files where they are. The Browser panel shows folders and GIS files
+> so the user can find, add and manage data. The permission is optional, and files are never uploaded.
+
+**Technical reason:**
+
+> GDAL, SQLite/SpatiaLite and other native libraries read and write by real file path and need neighboring files beside it:
+> .shx, .dbf, .prj, world files, indexes, SQLite journals. The Storage Access Framework gives content links to one picked
+> document or folder, which these libraries can't open, and paths saved in a project would stop working. The Media Store
+> doesn't cover GIS formats. Copying data into the app isn't practical: rasters are often many GB and shared with other programs.
 
 ## Location
 
