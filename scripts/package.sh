@@ -21,7 +21,8 @@ rm -rf "$app" "$app-src"; mkdir -p "$app/libs/$ANDROID_ABI"; cp -r "$repo/androi
 sed -i "s|@APP_ID@|$id|; s|@APP_NAME@|$name|" "$app-src/AndroidManifest.xml" "$app-src/res/values/strings.xml"
 # the generated R class takes the application id, which the LTS app does not share with the Java package
 [ "$id" = "$APP_ID" ] || sed -i "s|^package .*;|&\nimport $id.R;|" "$app-src/src/io/github/theonlyrealagentp/qtabgis/SetupActivity.java"
-[ "$id" = "$APP_ID" ] || sed -i 's/#0F4C5C/#5B2A5E/' "$app-src/res/drawable/ic_background.xml"      # so the two icons are easy to tell apart
+[ "$id" = "$APP_ID" ] || cp "$app-src"/lts/drawable/* "$app-src/res/drawable/"      # its own icon, so the two are easy to tell apart
+rm -rf "$app-src/lts"
 cp "$col/libs/$ANDROID_ABI/libqgis_$ANDROID_ABI.so" "$app/libs/$ANDROID_ABI/"
 python3 - "$app-settings.json" <<PY
 import json, sys

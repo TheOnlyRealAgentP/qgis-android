@@ -1,0 +1,30 @@
+--- a/src/gui/qgsmapcanvas.cpp
++++ b/src/gui/qgsmapcanvas.cpp
+@@ -22,6 +22,7 @@
+ 
+ #include "qgis.h"
+ #include "qgs2dmapcontroller.h"
++#include "qgsandroidmemory.h"
+ #include "qgsannotationlayer.h"
+ #include "qgsapplication.h"
+ #include "qgscoordinatereferencesystemregistry.h"
+@@ -861,13 +862,17 @@
+ 
+   Q_ASSERT( !mJob );
+   mJobCanceled = false;
+-  if ( mUseParallelRendering )
++  // too many layers to keep a picture of each: one after the other, all into the same picture
++  const bool pictures = qgsLayerPicturesFitIntoMemory( renderSettings.layers().size(), renderSettings.deviceOutputSize() );
++  if ( !pictures && mCache )
++    mCache->clear();
++  if ( mUseParallelRendering && pictures )
+     mJob = new QgsMapRendererParallelJob( renderSettings );
+   else
+     mJob = new QgsMapRendererSequentialJob( renderSettings );
+ 
+   connect( mJob, &QgsMapRendererJob::finished, this, &QgsMapCanvas::rendererJobFinished );
+-  mJob->setCache( mCache.get() );
++  mJob->setCache( pictures ? mCache.get() : nullptr );
+   mJob->setLayerRenderingTimeHints( mLastLayerRenderTime );
+ 
+   mJob->start();

@@ -1,0 +1,36 @@
+--- a/src/app/main.cpp
++++ b/src/app/main.cpp
+@@ -103,6 +103,7 @@
+ #include "qgsproxystyle.h"
+ #include "qgsmessagebar.h"
+ 
++#include "qgstouchmode.h"
+ #include "qgsuserprofilemanager.h"
+ #include "qgsuserprofile.h"
+ #include "layers/qgsapplayerhandling.h"
+@@ -1558,6 +1559,7 @@
+   // this should be done in QgsApplication::init() but it doesn't know the settings dir.
+   QgsApplication::setMaxThreads( settings.value( QStringLiteral( "qgis/max_threads" ), -1 ).toInt() );
+ 
++  QgsTouchMode::setUpSizes();
+   QFont defaultFont = QApplication::font();
+   bool defaultFontCustomized = false;
+   const double fontSize = settings.value( QStringLiteral( "/app/fontPointSize" ), defaultFont.pointSizeF() ).toDouble();
+--- a/src/app/qgisapp.h
++++ b/src/app/qgisapp.h
+@@ -2818,12 +2818,8 @@
+ 
+ Q_DECLARE_OPERATORS_FOR_FLAGS( QgisApp::AppOptions )
+ 
+-#ifdef ANDROID
+-#define QGIS_ICON_SIZE 32
+-#else
+ #define QGIS_ICON_SIZE 24
++
++// clazy:excludeall=qstring-allocations
++
+ #endif
+-
+-// clazy:excludeall=qstring-allocations
+-
+-#endif

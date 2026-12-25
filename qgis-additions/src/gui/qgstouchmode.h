@@ -69,6 +69,9 @@ class GUI_EXPORT QgsTouchMode : public QObject
     //! Toolbar with the keys a tablet doesn't have: right click, Esc, Delete, Shift and Ctrl.
     QToolBar *createToolBar( QMainWindow *window );
 
+    //! Gives text and tool icons the size they have on a computer. Called once, before the first window.
+    static void setUpSizes();
+
     //! Returns \a value, or the size a finger needs if that is larger.
     static int pixelMetric( QStyle::PixelMetric metric, int value );
 
@@ -87,6 +90,7 @@ class GUI_EXPORT QgsTouchMode : public QObject
       Idle,      //!< No finger down, or not our business
       Pending,   //!< Finger down, not yet clear whether this is a tap, a swipe, a drag or a long press
       Scrolling, //!< Swiping through a list
+      Resizing,  //!< Moving the border beside the finger
       Dragging,  //!< The press was handed on, moves go straight through
       Pinching,  //!< Two fingers on a map
       Finished,  //!< Handled. Ignore everything until the fingers are lifted
@@ -98,6 +102,8 @@ class GUI_EXPORT QgsTouchMode : public QObject
     bool viewTouchEvent( QGraphicsView *view, QTouchEvent *event );
     void finishPinch();
     bool widgetMouseEvent( QWidget *widget, QMouseEvent *event );
+    bool handleNear( QWidget *widget, const QPointF &global );
+    void sendToHandle( QEvent::Type type, const QPointF &global, const QMouseEvent *from );
     void deliverPress();
     void resend( QWidget *widget, QEvent *event );
     void holdTimeout();
@@ -123,6 +129,9 @@ class GUI_EXPORT QgsTouchMode : public QObject
     QPointer<QAbstractScrollArea> mArea;
     std::unique_ptr<QMouseEvent> mPress;
     bool mIsButton = false;
+    QPointer<QWidget> mHandle;
+    QPointF mHandleShift;
+    bool mHandleSideways = false;
     bool mStoppedScrolling = false;
 
     // fingers on a map, layout, model or profile

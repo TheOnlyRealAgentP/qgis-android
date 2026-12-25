@@ -2,14 +2,14 @@
 <style>
   @font-face { font-family: OS; src: url("file:///usr/share/fonts/open-sans/OpenSans-Bold.ttf"); }
   body { margin: 0; } #a { position: relative; overflow: hidden; background: var(--c); }
-  #a.icon { width: 512px; height: 512px; } #a.icon .map, #a.icon .t { display: none; } #a.icon svg { width: 768px; height: 768px; position: absolute; left: -128px; top: -128px; }
+  #a.icon { width: 512px; height: 512px; } #a.icon .map, #a.icon .t { display: none; } #a.icon img { width: 512px; height: 512px; }
   #a.feature { width: 1024px; height: 500px; }
   #a.feature .map { position: absolute; inset: 0 0 0 360px; background: url(map.png) center / cover; -webkit-mask: linear-gradient(90deg, transparent, #000 32%); }
-  #a.feature svg { position: absolute; left: 34px; top: 116px; width: 150px; height: 150px; }
+  #a.feature img { position: absolute; left: 60px; top: 84px; width: 150px; height: 150px; }
   #a.feature .t { position: absolute; left: 62px; top: 262px; color: #fff; font: 700 76px/1 "Open Sans", OS, sans-serif; letter-spacing: -1.5px; }
   .t small { display: block; margin-top: 16px; font: 600 27px/1.3 "Open Sans", sans-serif; letter-spacing: 0; opacity: .92; }
 </style>
 <div id="a"><div class="map"></div>
-<svg viewBox="0 0 108 108"><path fill="#E36414" d="M54 56 82 70 54 84 26 70z"/><path fill="#FB8B24" d="M54 42 82 56 54 70 26 56z"/><path fill="#fff" d="M54 26 82 40 54 54 26 40z"/></svg>
+<img id="i">
 <div class="t"><span id="n"></span><small>Full desktop GIS on your tablet</small></div></div>
-<script>const q = new URLSearchParams(location.search); a.className = q.get('kind'); a.style.setProperty('--c', '#' + q.get('color')); n.textContent = q.get('name');</script>
+<script>const q = new URLSearchParams(location.search); a.className = q.get('kind'); a.style.setProperty('--c', '#' + q.get('color')); n.textContent = q.get('name'); i.src = q.get('icon');</script>

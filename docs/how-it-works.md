@@ -177,8 +177,25 @@ extent += QgsVector( ( from.x() - to.x() ) / scale, ( from.y() - to.y() ) / scal
 canvas->setExtent( extent, true );
 ```
 
-Rows, menus, buttons, check boxes, scroll bars and the borders between panels are drawn larger by the
-application style (`patches/*/0012-touch-mode.patch`), so every dialog and plugin gets it without changes.
+### Sizes
+
+QGIS should look as it does on a computer, and still work with a finger. The two don't have to be the same size. Text, icons,
+rows and margins are those of a desktop, set in one place by the application style (`patches/*/0012-touch-mode.patch`,
+`0032`), so every dialog and plugin follows. Text grows with Android's own font size setting.
+
+What is thin on a desktop is hard to hit. The borders between panels stay thin, but a finger that comes down up to 8 points
+beside one still gets it. Moving across the border resizes, moving along it scrolls the list as usual:
+
+```cpp
+const bool nearHandle = handleNear( widget, global );   // a border within HANDLE_REACH
+```
+
+On a phone held upright the panels at the side take at most 42% of the width, so that the map stays the largest part. Turned
+sideways, they get their own width back. Whoever drags the border decides for themselves.
+
+![The same map on a phone, upright and sideways](images/qgis-4.4.1-phone.jpg)
+
+### Tests
 
 `tests/touch` runs the same source on a computer, with real Qt touch events:
 
@@ -363,6 +380,7 @@ What it found, and what was done about it:
 
 | Found | Now |
 |---|---|
+| 400 layers on a large tablet used so much memory that Android ended the app; adding them took minutes | All layers share one picture, and the panel is painted once (patches 0033, 0034): 9 seconds and 244 MB |
 | Damaged mesh and point cloud files ended the app | They are refused with a message (patches 0020, 0021) |
 | Interpolation gave values like 1e18 where the desktop reports an error; some results differed in the last digits | Same rounding as on a desktop: `-ffp-contract=off`, patch 0019 |
 | Work was lost when Android stopped the app | [Kept and offered again](#5-unsaved-work) |

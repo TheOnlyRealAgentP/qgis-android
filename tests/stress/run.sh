@@ -26,7 +26,8 @@ pid() { $D shell pidof $A | tr -d '\r'; }
 [ -n "$WATCH" ] || begin   # WATCH=1: only follow a stage that already runs
 P0=$(pid); P0=${P0:-gone}; T0=$SECONDS
 while [ $((SECONDS - T0)) -lt $MAX ]; do
-  sleep 3; last=$($D shell "tail -n 1 '$L' 2>/dev/null"); case $last in *'"END"'*) $D shell rm -f "'$H/go.py'"; break;; esac
+  sleep 3; [ "$($D get-state 2>/dev/null)" = device ] || { sleep 5; [ "$($D get-state 2>/dev/null)" = device ] || { echo "LOST the device $1"; exit 2; }; }
+  last=$($D shell "tail -n 1 '$L' 2>/dev/null"); case $last in *'"END"'*) $D shell rm -f "'$H/go.py'"; break;; esac
   [ "$(pid)" = "$P0" ] || { echo "the app went away: $last"; $D shell monkey -p $A -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep ${BOOT:-6}; P0=$(pid); P0=${P0:-gone}; }
 done
 $D shell "cat '$L'" > "$O/$N-${A##*.}.jsonl"

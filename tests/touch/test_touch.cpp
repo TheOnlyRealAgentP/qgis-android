@@ -18,6 +18,9 @@
 #include <QScroller>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QSplitter>
+#include <QDockWidget>
+#include <QMainWindow>
 #include <QTest>
 #include <QTreeWidget>
 
@@ -267,6 +270,65 @@ class TestTouch : public QObject
       swipe( third, { 10, 5 }, { 10, -150 } );
       QVERIFY( area.verticalScrollBar()->value() > before + 80 );
       QVERIFY( !third->isChecked() );
+    }
+
+    // the border is thin: a finger beside it moves it across, and still scrolls the list along it
+    void fingerBesideABorderMovesIt()
+    {
+      QSplitter splitter( Qt::Horizontal );
+      QTreeWidget *left = new QTreeWidget, *right = new QTreeWidget;
+      for ( QTreeWidget *tree : { left, right } )
+      {
+        for ( int i = 0; i < 200; ++i )
+          new QTreeWidgetItem( tree, { QStringLiteral( "Layer %1" ).arg( i ) } );
+        splitter.addWidget( tree );
+      }
+      splitter.resize( 600, 400 );
+      splitter.show();
+      QVERIFY( QTest::qWaitForWindowExposed( &splitter ) );
+      const int before = left->width();
+      // from the window: the list itself moves with its border
+      const QPoint edge = right->viewport()->mapTo( &splitter, QPoint( 4, 200 ) );
+      swipe( &splitter, edge, edge + QPoint( 80, 5 ) );
+      QVERIFY2( std::abs( left->width() - before - 80 ) <= 2, qPrintable( QString::number( left->width() - before ) ) );
+      QCOMPARE( right->verticalScrollBar()->value(), 0 );
+      const int now = left->width();
+      swipe( right->viewport(), { 4, 300 }, { 8, 100 } );
+      QCOMPARE( left->width(), now );
+      QVERIFY( right->verticalScrollBar()->value() > 80 );
+      swipe( right->viewport(), { 60, 300 }, { 160, 300 } );      // further away it is nobody's border
+      QCOMPARE( left->width(), now );
+      right->verticalScrollBar()->setValue( 0 );
+      QTest::qWait( 700 );
+      tap( right->viewport(), QPoint( 4, right->visualItemRect( right->topLevelItem( 2 ) ).center().y() ) );
+      QVERIFY( right->topLevelItem( 2 )->isSelected() );
+      QCOMPARE( left->width(), now );
+    }
+    void fingerBesideAPanelMovesItsBorder()
+    {
+      QMainWindow window;
+      window.setCentralWidget( new QWidget );
+      QDockWidget *upper = new QDockWidget( "Browser" ), *lower = new QDockWidget( "Layers" );
+      for ( QDockWidget *dock : { upper, lower } )
+      {
+        dock->setWidget( new QTreeWidget );
+        window.addDockWidget( Qt::LeftDockWidgetArea, dock );
+      }
+      window.resize( 800, 600 );
+      window.show();
+      QVERIFY( QTest::qWaitForWindowExposed( &window ) );
+      const int width = upper->width(), height = upper->height();
+      QWidget *list = static_cast<QTreeWidget *>( upper->widget() )->viewport();
+      swipe( list, { list->width() - 3, 80 }, { list->width() + 57, 84 } );
+      QVERIFY2( std::abs( upper->width() - width - 60 ) <= 2, qPrintable( QString::number( upper->width() - width ) ) );
+      swipe( list, { 60, list->height() - 3 }, { 62, list->height() - 63 } );
+      QVERIFY2( std::abs( height - upper->height() - 60 ) <= 2, qPrintable( QString::number( height - upper->height() ) ) );
+      // from the title of the lower panel: the border moves, the panel stays where it is
+      const int now = upper->height();
+      const QPoint title = lower->mapTo( &window, QPoint( 60, 3 ) );
+      swipe( &window, title, title + QPoint( 2, 40 ) );
+      QVERIFY2( std::abs( upper->height() - now - 40 ) <= 2, qPrintable( QString::number( upper->height() - now ) ) );
+      QVERIFY( !lower->isFloating() );
     }
 
     void mapTapIsAClick()

@@ -1,0 +1,26 @@
+--- a/src/gui/layertree/qgslayertreeview.cpp
++++ b/src/gui/layertree/qgslayertreeview.cpp
+@@ -33,6 +33,7 @@
+ #include <QHeaderView>
+ #include <QMimeData>
+ #include <QScrollBar>
++#include <QTimer>
+ 
+ #ifdef ENABLE_MODELTEST
+ #include "modeltest.h"
+@@ -210,6 +211,15 @@
+ 
+ void QgsLayerTreeView::modelRowsInserted( const QModelIndex &index, int start, int end )
+ {
++#ifdef Q_OS_ANDROID
++  // many layers added at once: the panel is painted once at the end, not once for each of them
++  if ( updatesEnabled() )
++  {
++    setUpdatesEnabled( false );
++    QTimer::singleShot( 0, this, [this] { setUpdatesEnabled( true ); } );
++  }
++#endif
++
+   QgsLayerTreeNode *parentNode = index2node( index );
+   QgsLayerTreeModel *layerModel = layerTreeModel();
+   if ( !parentNode || !layerModel )

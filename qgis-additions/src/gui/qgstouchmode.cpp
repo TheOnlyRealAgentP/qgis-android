@@ -82,6 +82,7 @@ constexpr int MOVE_DISTANCE = 10;   // less than this is a finger wobbling, not 
 constexpr int DRAG_DELAY = 250;     // hold this long before moving to drag instead of scroll
 constexpr int HOLD_DELAY = 550;     // hold this long for a right click
 constexpr int DOUBLE_TAP_DISTANCE = 40;
+constexpr int HANDLE_REACH = 8;      // a border between panels can be this far from the finger
 
 bool QgsTouchMode::sActive = false;
 
@@ -395,7 +396,7 @@ QToolBar *QgsTouchMode::createToolBar( QMainWindow *window )
 {
   QToolBar *toolBar = new QToolBar( tr( "Touch Toolbar" ), window );
   toolBar->setObjectName( QStringLiteral( "mTouchKeysToolBar" ) );
-  toolBar->setToolButtonStyle( Qt::ToolButtonTextUnderIcon );
+  toolBar->setToolButtonStyle( Qt::ToolButtonIconOnly );      // as slim as the other toolbars. Shift and Ctrl have no icon and show their name
 
   QAction *finish = toolBar->addAction( QgsApplication::getThemeIcon( QStringLiteral( "/mIconSuccess.svg" ) ), tr( "Finish" ) );
   finish->setToolTip( tr( "Finish the current line or polygon (right click). A long press on the map does the same." ) );
@@ -409,8 +410,6 @@ QToolBar *QgsTouchMode::createToolBar( QMainWindow *window )
   QAction *del = toolBar->addAction( QgsApplication::getThemeIcon( QStringLiteral( "/mActionDeleteSelected.svg" ) ), tr( "Delete" ) );
   del->setToolTip( tr( "Delete the selected vertex, feature or item" ) );
   connect( del, &QAction::triggered, this, [this] { sendKey( Qt::Key_Delete ); } );
-  mShiftAction->setIcon( QgsApplication::getThemeIcon( QStringLiteral( "/mActionArrowUp.svg" ) ) );
-  mCtrlAction->setIcon( QgsApplication::getThemeIcon( QStringLiteral( "/mActionKeyboardShortcuts.svg" ) ) );
   toolBar->addAction( mShiftAction );
   toolBar->addAction( mCtrlAction );
 
@@ -502,6 +501,10 @@ static void fitStatusBar( QMainWindow *window )
     show( QString::fromLatin1( name ), window->width() >= 1200, true );
   for ( const char *name : { "mMagnifierWidget", "mRotationEdit" } )
     show( QString::fromLatin1( name ), window->width() >= 900, false );
+  show( QStringLiteral( "mCoordsEdit" ), window->width() >= 600, false );
+  // A long message or the progress bar must not make the window wider than the screen: the panels would pay for it
+  if ( QStatusBar *bar = window->findChild<QStatusBar *>( QString(), Qt::FindDirectChildrenOnly ) )
+    bar->setMinimumWidth( window->width() < 900 ? 1 : 0 );
   if ( QWidget *search = window->findChild<QWidget *>( QStringLiteral( "LocatorWidget" ) ) )
   {
     if ( !search->property( "fullWidth" ).isValid() )
@@ -531,6 +534,44 @@ static void addCloseButton( QMainWindow *window )
   close->show();
 }
 
+//! How wide the panels at the side are on a phone held upright. 0 on a wide screen, where they keep their own width
+static int narrowPanelWidth( const QMainWindow *window )
+{
+  return window->width() < 700 ? window->width() * 42 / 100 : 0;
+}
+
+//! Panels stay where they are on a phone held upright, but leave the larger part of the width to the map
+static void fitPanels( QMainWindow *window, int tries = 10 )
+{
+  const int narrow = narrowPanelWidth( window );
+  bool squeezed = false;
+  const QList<QDockWidget *> docks = window->findChildren<QDockWidget *>( QString(), Qt::FindDirectChildrenOnly );
+  for ( QDockWidget *dock : docks )
+  {
+    const Qt::DockWidgetArea area = window->dockWidgetArea( dock );
+    if ( dock->isFloating() || !dock->isVisible() || ( area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea ) )
+      continue;
+    const int before = dock->property( "wideWidth" ).toInt();
+    if ( narrow > 0 && ( before == 0 || ( dock->width() < narrow - 4 && !dock->property( "ownWidth" ).toBool() ) ) )
+    {
+      // Qt may have squeezed it already, so its width can say nothing about the one it had
+      if ( before == 0 )
+        dock->setProperty( "wideWidth", std::max( dock->width(), 240 ) );
+      window->resizeDocks( { dock }, { narrow }, Qt::Horizontal );
+      squeezed = squeezed || dock->width() < narrow - 4;
+    }
+    else if ( narrow == 0 && before > 0 )
+    {
+      dock->setProperty( "wideWidth", 0 );
+      dock->setProperty( "ownWidth", false );
+      window->resizeDocks( { dock }, { before }, Qt::Horizontal );
+    }
+  }
+  // a long message above the map takes the width from the panels, and doesn't give it back when it goes
+  if ( squeezed && tries > 0 )
+    QTimer::singleShot( 3000, window, [window, tries] { fitPanels( window, tries - 1 ); } );
+}
+
 //! A main window that once needed more room than the screen has would keep that width, with its right side out of reach
 static void fitToScreen( QMainWindow *window )
 {
@@ -551,6 +592,8 @@ static void fitToScreen( QMainWindow *window )
   if ( window->isActiveWindow() && !QGuiApplication::inputMethod()->isVisible() && ( window->width() < screen.width() || window->height() < screen.height() ) )
     window->resize( screen );
   fitStatusBar( window );
+  // once the window has shared its new size out
+  QTimer::singleShot( 300, window, [window] { fitPanels( window ); } );
 }
 #endif
 
@@ -640,6 +683,19 @@ bool QgsTouchMode::eventFilter( QObject *object, QEvent *event )
     QMainWindow *window = qobject_cast<QMainWindow *>( object );
     if ( window && window->isWindow() )
       QTimer::singleShot( 0, window, [window] { fitAllToScreen( window ); } );
+
+    QDockWidget *panel = event->type() == QEvent::Resize ? qobject_cast<QDockWidget *>( object ) : nullptr;
+    window = panel && !panel->isFloating() ? qobject_cast<QMainWindow *>( panel->parentWidget() ) : nullptr;
+    if ( window && narrowPanelWidth( window ) > 0 && panel->property( "wideWidth" ).toInt() > 0 )
+    {
+      if ( mState == State::Resizing || QGuiApplication::mouseButtons() != Qt::NoButton )
+        panel->setProperty( "ownWidth", true );     // someone moves the border: from now on the width is theirs
+      else if ( panel->width() < narrowPanelWidth( window ) - 4 && !window->property( "panelsWait" ).toBool() )
+      {
+        window->setProperty( "panelsWait", true );
+        QTimer::singleShot( 1000, window, [window] { window->setProperty( "panelsWait", false ); fitPanels( window ); } );
+      }
+    }
   }
 #endif
 
@@ -836,6 +892,7 @@ bool QgsTouchMode::viewTouchEvent( QGraphicsView *view, QTouchEvent *event )
 
     case State::Idle:
     case State::Scrolling:
+    case State::Resizing:
     case State::Finished:
       if ( down.isEmpty() )
         mState = State::Idle;
@@ -910,12 +967,16 @@ bool QgsTouchMode::widgetMouseEvent( QWidget *widget, QMouseEvent *event )
     {
       mHoldTimer.stop();
       mState = State::Idle;
-      if ( event->button() != Qt::LeftButton || isHandle( widget ) || zoomableView( widget ) )
+      mHandle = nullptr;
+      if ( event->button() != Qt::LeftButton || zoomableView( widget ) )
+        return false;
+      const bool nearHandle = handleNear( widget, global );
+      if ( isHandle( widget ) && !nearHandle )
         return false;
 
-      mArea = scrollAreaFor( widget );
-      mIsButton = qobject_cast<QAbstractButton *>( widget ) || qobject_cast<QComboBox *>( widget ) || qobject_cast<QAbstractSpinBox *>( widget );
-      if ( !mArea && mIsButton )
+      mArea = isHandle( widget ) ? nullptr : scrollAreaFor( widget );
+      mIsButton = qobject_cast<QAbstractButton *>( widget ) || qobject_cast<QComboBox *>( widget ) || qobject_cast<QAbstractSpinBox *>( widget ) || isHandle( widget );
+      if ( !mArea && mIsButton && !nearHandle )
         return false;
 
       mWidget = widget;
@@ -946,6 +1007,20 @@ bool QgsTouchMode::widgetMouseEvent( QWidget *widget, QMouseEvent *event )
           if ( distance( mPress->globalPosition(), global ) <= MOVE_DISTANCE )
             return true;
           mHoldTimer.stop();
+          if ( mHandle )
+          {
+            // Across the border: it is meant. Along it, the finger wants what it touches.
+            const QPointF moved = global - mPress->globalPosition();
+            if ( mHandleSideways ? std::fabs( moved.x() ) > std::fabs( moved.y() ) : std::fabs( moved.y() ) > std::fabs( moved.x() ) )
+            {
+              toScroller( QScroller::InputRelease );
+              mState = State::Resizing;
+              sendToHandle( QEvent::MouseButtonPress, mPress->globalPosition(), event );
+              mPress.reset();
+              sendToHandle( QEvent::MouseMove, global, event );
+              return true;
+            }
+          }
           if ( mArea && mPressed.elapsed() < DRAG_DELAY )
           {
             mState = State::Scrolling;
@@ -958,6 +1033,10 @@ bool QgsTouchMode::widgetMouseEvent( QWidget *widget, QMouseEvent *event )
 
         case State::Scrolling:
           toScroller( QScroller::InputMove );
+          return true;
+
+        case State::Resizing:
+          sendToHandle( QEvent::MouseMove, global, event );
           return true;
 
         case State::Finished:
@@ -997,6 +1076,11 @@ bool QgsTouchMode::widgetMouseEvent( QWidget *widget, QMouseEvent *event )
           toScroller( QScroller::InputRelease );
           return true;
 
+        case State::Resizing:
+          sendToHandle( QEvent::MouseButtonRelease, global, event );
+          mHandle = nullptr;
+          return true;
+
         case State::Finished:
           return true;
 
@@ -1008,6 +1092,46 @@ bool QgsTouchMode::widgetMouseEvent( QWidget *widget, QMouseEvent *event )
     default:
       return false;
   }
+}
+
+//! Looks for a border between panels beside the finger. It is drawn as thin as on a computer, and a finger rarely hits it.
+bool QgsTouchMode::handleNear( QWidget *widget, const QPointF &global )
+{
+  mHandle = nullptr;
+  QWidget *window = widget->window();
+  const QMainWindow *main = qobject_cast<QMainWindow *>( window );
+  if ( qobject_cast<QSplitterHandle *>( widget ) || widget == window )
+    return false;                       // hit it, or an empty place
+  const QPoint pos = window->mapFromGlobal( global ).toPoint();
+  for ( int off = 2; off <= HANDLE_REACH; off += 2 )
+  {
+    for ( const QPoint &step : { QPoint( off, 0 ), QPoint( -off, 0 ), QPoint( 0, off ), QPoint( 0, -off ) } )
+    {
+      const bool sideways = step.y() == 0;
+      QSplitterHandle *splitter = qobject_cast<QSplitterHandle *>( window->childAt( pos + step ) );
+      if ( splitter && ( splitter->orientation() == Qt::Horizontal ) == sideways )
+        mHandle = splitter;
+      else if ( main && main->isSeparator( pos + step ) )
+        mHandle = window;
+      else
+        continue;
+      mHandleSideways = sideways;
+      mHandleShift = step;
+      return true;
+    }
+  }
+  return false;
+}
+
+void QgsTouchMode::sendToHandle( QEvent::Type type, const QPointF &global, const QMouseEvent *from )
+{
+  if ( !mHandle )
+    return;
+  const QPointF place = global + mHandleShift;
+  const bool move = type == QEvent::MouseMove;
+  QMouseEvent event( type, mHandle->mapFromGlobal( place ), mHandle->window()->mapFromGlobal( place ), place, move ? Qt::NoButton : Qt::LeftButton,
+                     type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier, Qt::MouseEventSynthesizedByQt, from->pointingDevice() );
+  resend( mHandle, &event );
 }
 
 void QgsTouchMode::deliverPress()
@@ -1098,46 +1222,79 @@ void QgsTouchMode::sendKey( int key )
 // Sizes
 //
 
+// QGIS has the sizes it has on a computer: 14 point text, 24 point tool icons. A tablet is held closer than a monitor, so they
+// look the same there. Only what a finger can't hit at all is a little larger, and thin borders take a finger from beside them (handleNear).
+
+void QgsTouchMode::setUpSizes()
+{
+#ifdef Q_OS_ANDROID
+  // Qt starts with 19 points, a third more than Android's own text. The size chosen in Android's settings counts too.
+  double scale = QJniObject( QNativeInterface::QAndroidApplication::context() )
+                   .callObjectMethod( "getResources", "()Landroid/content/res/Resources;" )
+                   .callObjectMethod( "getConfiguration", "()Landroid/content/res/Configuration;" )
+                   .getField<jfloat>( "fontScale" );
+  if ( !( scale > 0 ) )
+    scale = 1;
+  QFont font = QApplication::font();
+  font.setPointSizeF( std::round( 14 * std::clamp( scale, 0.85, 1.5 ) ) );
+  QApplication::setFont( font );
+
+  // the large icons of earlier builds were written down at the first start. Once, so that a size chosen later stays.
+  QgsSettings settings;
+  if ( !settings.value( QStringLiteral( "qgis/touch/computer_sizes" ), false ).toBool() )
+  {
+    if ( settings.value( QStringLiteral( "/qgis/toolbarIconSize" ) ).toInt() == 32 )
+      settings.remove( QStringLiteral( "/qgis/toolbarIconSize" ) );
+    settings.setValue( QStringLiteral( "qgis/touch/computer_sizes" ), true );
+  }
+#endif
+}
+
 int QgsTouchMode::pixelMetric( QStyle::PixelMetric metric, int value )
 {
   switch ( metric )
   {
     case QStyle::PM_SplitterWidth:
     case QStyle::PM_DockWidgetSeparatorExtent:
-      return std::max( value, 12 );
+      return std::max( value, 5 );
     case QStyle::PM_ToolBarHandleExtent:
-      return std::max( value, 16 );
+      return std::max( value, 9 );
+    case QStyle::PM_ToolBarItemMargin:
+      return 0;
     case QStyle::PM_ScrollBarExtent:
-      return std::max( value, 18 );
+      return std::max( value, 13 );
     case QStyle::PM_ScrollBarSliderMin:
-      return std::max( value, 48 );
+      return std::max( value, 40 );
     case QStyle::PM_IndicatorWidth:
     case QStyle::PM_IndicatorHeight:
     case QStyle::PM_ExclusiveIndicatorWidth:
     case QStyle::PM_ExclusiveIndicatorHeight:
     case QStyle::PM_TabCloseIndicatorWidth:
     case QStyle::PM_TabCloseIndicatorHeight:
+      return std::max( value, 16 );
     case QStyle::PM_MenuButtonIndicator:
-      return std::max( value, 22 );
+      return std::max( value, 14 );
     case QStyle::PM_TreeViewIndentation:
-      return std::max( value, 26 );
-    // icons in trees, lists, menus and panel titles, which are small next to the text on a tablet
+      return std::max( value, 20 );
     case QStyle::PM_SmallIconSize:
     case QStyle::PM_ListViewIconSize:
     case QStyle::PM_TitleBarButtonIconSize:
-      return std::max( value, 22 );
+      return std::max( value, 16 );
     case QStyle::PM_DockWidgetTitleBarButtonMargin:
-      return std::max( value, 5 );
+      return std::max( value, 3 );
+    case QStyle::PM_HeaderGripMargin:
+      return std::max( value, 6 );
     case QStyle::PM_SliderThickness:
     case QStyle::PM_SliderControlThickness:
     case QStyle::PM_SliderLength:
+      return std::max( value, 20 );
     case QStyle::PM_ToolBarExtensionExtent:
-      return std::max( value, 28 );
+      return std::max( value, 18 );
     case QStyle::PM_HeaderDefaultSectionSizeVertical:
-      return std::max( value, 34 );
+      return std::max( value, 26 );
     // Qt goes by the screen's density here, and Android's leaves a table column too narrow for a date
     case QStyle::PM_HeaderDefaultSectionSizeHorizontal:
-      return std::max( value, 130 );
+      return std::max( value, 100 );
     default:
       return value;
   }
@@ -1153,30 +1310,31 @@ QSize QgsTouchMode::sizeFromContents( QStyle::ContentsType type, const QStyleOpt
     {
       const QStyleOptionMenuItem *item = qstyleoption_cast<const QStyleOptionMenuItem *>( option );
       if ( !item || item->menuItemType != QStyleOptionMenuItem::Separator )
-        height = 38;
+        height = 30;
       break;
     }
     case QStyle::CT_MenuBarItem:
     case QStyle::CT_TabBarTab:
-      height = 38;
-      break;
     case QStyle::CT_PushButton:
+      height = 28;
+      break;
     case QStyle::CT_ComboBox:
     case QStyle::CT_SpinBox:
-      height = 36;
-      break;
+    case QStyle::CT_LineEdit:
     case QStyle::CT_ItemViewItem:
     case QStyle::CT_HeaderSection:
-    case QStyle::CT_LineEdit:
-      height = 34;
+      height = 26;
       break;
     case QStyle::CT_CheckBox:
     case QStyle::CT_RadioButton:
-      height = 30;
+      height = 24;
       break;
     case QStyle::CT_ToolButton:
-      width = height = widget && qobject_cast<QToolBar *>( widget->parentWidget() ) ? 42 : 34;
+    {
+      const QToolBar *toolBar = widget ? qobject_cast<const QToolBar *>( widget->parentWidget() ) : nullptr;
+      width = height = toolBar && toolBar->iconSize().width() >= 24 ? 32 : 26;
       break;
+    }
     default:
       break;
   }

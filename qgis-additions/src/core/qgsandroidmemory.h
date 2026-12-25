@@ -43,4 +43,28 @@ inline bool qgsPictureFitsIntoMemory( QSize size )
 #endif
 }
 
+/**
+ * Tells whether \a count layers can each have a picture of their own while the map is drawn, and keep it for the next time.
+ *
+ * QGIS draws all layers at once that way. On a sharp tablet screen a picture takes over 20 MB, and a hundred layers more than
+ * an app gets. The whole memory counts, not what is free now: the pictures of the last time are a part of what is in use.
+ */
+inline bool qgsLayerPicturesFitIntoMemory( int count, QSize size )
+{
+#ifdef Q_OS_ANDROID
+  static const qint64 sTotal = [] {
+    QFile info( QStringLiteral( "/proc/meminfo" ) );
+    if ( !info.open( QIODevice::ReadOnly ) )
+      return qint64( 0 );
+    const QRegularExpressionMatch match = QRegularExpression( QStringLiteral( "MemTotal:\\s+(\\d+) kB" ) ).match( QString::fromLatin1( info.readAll() ) );
+    return match.captured( 1 ).toLongLong() * 1024;
+  }();
+  return sTotal <= 0 || 4LL * count * size.width() * size.height() < sTotal / 5;
+#else
+  Q_UNUSED( count )
+  Q_UNUSED( size )
+  return true;
+#endif
+}
+
 #endif // QGSANDROIDMEMORY_H

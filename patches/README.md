@@ -66,6 +66,16 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 
 `0031` counts the features again after a commit has failed. GDAL still included the ones that had been taken back.
 
+`0032` gives QGIS the sizes it has on a computer: the text size Android itself uses instead of Qt's, which is a third larger, and toolbar icons of 24 pixels instead of 32. The sizes themselves are in `qgstouchmode.cpp`.
+
+`0033` draws maps with very many layers one layer after the other. QGIS keeps a full picture of each layer, 22 MB on a large tablet, and Android ended the app at a few hundred. When the pictures would take more than a fifth of the memory, all layers share one.
+
+`0034` paints the Layers panel once when many layers are added together, not once for each of them. On the test device, adding 20 layers took 3 seconds and now takes 0.1.
+
+`0035` leaves room for the icons of the settings tree in a narrow window. Only their left edge could be seen.
+
+`0036` (4.4 only) leaves out most of the margins of the welcome page beside the panels of a phone.
+
 The library netCDF has a patch of its own, `deps/ports/netcdf-c/damaged-header.patch`. A damaged file of 4 KB can claim a name of 4 GB, and the library asked for that much memory. Now a count is compared with the size of the file first.
 
 SQLite has one too, `deps/ports/sqlite3/failed-commit-stays-failed.patch`. When a commit fails while the file is being synced, and the file is closed while the storage is still full, the changes came back at the next opening, although the program had reported them as not saved. Saving again then stored them twice.

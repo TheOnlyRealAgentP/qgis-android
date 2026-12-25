@@ -1,0 +1,14 @@
+--- a/src/gui/qgsoptionsdialogbase.cpp
++++ b/src/gui/qgsoptionsdialogbase.cpp
+@@ -772,6 +772,11 @@
+     // TODO: mOptListWidget has fixed 32px wide icons for now, allow user-defined
+     // Note: called on splitter resize and dialog paint event, so only update when necessary
+     int iconWidth = optView->iconSize().width();
++#ifdef Q_OS_ANDROID
++    // a tree's icons stand further to the right; on a phone they were out of sight
++    if ( mOptTreeView )
++      iconWidth += 2 * mOptTreeView->indentation();
++#endif
+     int snapToIconWidth = iconWidth + 32;
+ 
+     QList<int> splitSizes = mOptSplitter->sizes();
