@@ -37,6 +37,7 @@ json.dump({
     "android-package-name": "$id", "android-app-name": "$name", "android-version-name": "$v", "android-version-code": "$code",
     "android-package-source-directory": "$app-src", "android-legacy-packaging": True,
     "extraPrefixDirs": ["$work/build/qtlibs"], "extraLibraryDirs": ["$col/libs/$ANDROID_ABI"],
+    "qml-root-path": "$repo/scripts/qml",
     "qml-importscanner-binary": "$work/qt/$QT_VERSION/gcc_64/libexec/qmlimportscanner", "rcc-binary": "$work/qt/$QT_VERSION/gcc_64/libexec/rcc",
 }, open(sys.argv[1], "w"), indent=2)
 PY

@@ -1,0 +1,286 @@
+--- a/external/mdal/frmts/mdal_2dm.cpp
++++ b/external/mdal/frmts/mdal_2dm.cpp
+@@ -65,6 +65,13 @@
+   }
+ }
+ 
++// a file that was cut off or damaged: say so instead of reading past the end of the line
++static std::unique_ptr<MDAL::Mesh> _damaged_line( const std::string &line )
++{
++  MDAL::Log::error( MDAL_Status::Err_InvalidData, DRIVER_NAME, "damaged line: " + line.substr( 0, 80 ) );
++  return nullptr;
++}
++
+ size_t MDAL::Mesh2dm::vertexIndex( size_t vertexID ) const
+ {
+   auto ni2i = mVertexIDtoIndex.find( vertexID );
+@@ -168,7 +175,10 @@
+     else if ( startsWith( line, "NUM_MATERIALS_PER_ELEM" ) )
+     {
+       hasMaterialsDefinitionsForElements = true;
+-      materialCount = MDAL::toSizeT( split( line, ' ' )[1] );
++      const std::vector<std::string> parts = split( line, ' ' );
++      materialCount = parts.size() > 1 ? MDAL::toSizeT( parts[1] ) : 0;
++      if ( materialCount > 1000 )
++        return _damaged_line( line );
+     }
+   }
+ 
+@@ -203,7 +213,8 @@
+       assert( faceIndex < faceCount );
+ 
+       const size_t faceVertexCount = MDAL::toSizeT( line[1] );
+-      assert( ( faceVertexCount == 3 ) || ( faceVertexCount == 4 ) || ( faceVertexCount == 6 ) );
++      if ( ( faceVertexCount != 3 ) && ( faceVertexCount != 4 ) && ( faceVertexCount != 6 ) )
++        return _damaged_line( line );
+       if ( maxVerticesPerFace < faceVertexCount )
+         maxVerticesPerFace = faceVertexCount;
+ 
+@@ -214,7 +225,8 @@
+       // E** id vertex_id1, vertex_id2, vertex_id3, ..., material_id [, aux_column_1, aux_column_2, ...]
+       // vertex ids are numbered from 1
+       // Right now we just store node IDs here - we will convert them to node indices afterwards
+-      assert( chunks.size() > faceVertexCount + 1 );
++      if ( chunks.size() < faceVertexCount + 2 )
++        return _damaged_line( line );
+ 
+       // in case we have gaps/reorders in native indexes, store it
+       size_t nativeID = MDAL::toSizeT( chunks[1] );
+@@ -226,10 +238,6 @@
+       // NUM_MATERIALS_PER_ELEM tag provided, use new MATID parser
+       if ( hasMaterialsDefinitionsForElements )
+       {
+-        // This assertion will fail if a mesh has fewer material ID columns than
+-        // promised by the NUM_MATERIAL_PER_ELEM tag.
+-        assert( chunks.size() - 5 >= materialCount );
+-
+         if ( faceMaterials.empty() ) // Initialize dataset if still empty
+         {
+           faceMaterials = std::vector<std::vector<double>>( materialCount, std::vector<double>(
+@@ -237,7 +245,8 @@
+         }
+ 
+         // Add material ID values
+-        for ( size_t i = 0; i < materialCount; ++i )
++        // (a mesh can have fewer columns than NUM_MATERIALS_PER_ELEM promises: those stay NaN)
++        for ( size_t i = 0; i < materialCount && faceVertexCount + 2 + i < chunks.size(); ++i )
+         {
+           // Offset of 2 for E** tag and element ID
+           faceMaterials[i][faceIndex] = MDAL::toDouble( chunks[ faceVertexCount + 2 + i] );
+@@ -264,7 +273,8 @@
+       // format: E2L id n1 n2 matid
+       chunks = split( line,  ' ' );
+       assert( edgeIndex < edgesCount );
+-      assert( chunks.size() > 4 );
++      if ( chunks.size() < 4 )
++        return _damaged_line( line );
+       // in case we have gaps/reorders in native indexes, store it
+       size_t nativeID = MDAL::toSizeT( chunks[1] );
+       _persist_native_index( nativeEdgeIds, nativeID, edgeIndex, edgesCount );
+@@ -279,6 +289,8 @@
+     else if ( startsWith( line, "ND" ) )
+     {
+       chunks = split( line,  ' ' );
++      if ( chunks.size() < 5 )
++        return _damaged_line( line );
+       size_t nodeID = toSizeT( chunks[1] );
+ 
+       if ( nodeID != 0 )
+--- a/external/mdal/frmts/mdal_ascii_dat.cpp
++++ b/external/mdal/frmts/mdal_ascii_dat.cpp
+@@ -210,7 +210,7 @@
+         return;
+       }
+     }
+-    else if ( cardType == "OBJTYPE" )
++    else if ( cardType == "OBJTYPE" && items.size() >= 2 )
+     {
+       if ( items[1] != "mesh2d" && items[1] != "\"mesh2d\"" )
+       {
+--- a/external/mdal/mdal_driver_manager.cpp
++++ b/external/mdal/mdal_driver_manager.cpp
+@@ -3,6 +3,8 @@
+  Copyright (C) 2018 Peter Petrik (zilolv at gmail dot com)
+ */
+ 
++#include <algorithm>
++#include <exception>
+ #include "mdal_config.hpp"
+ #include "mdal_driver_manager.hpp"
+ #include "frmts/mdal_2dm.hpp"
+@@ -48,6 +50,75 @@
+ #include "frmts/mdal_3di.hpp"
+ #endif
+ 
++// Damaged files make drivers throw (a number that does not fit, no memory for a made-up size). The callers are C
++// functions, so an exception must not get out of here.
++template<typename F>
++static auto _guarded( const std::string &file, F read ) -> decltype( read() )
++{
++  try
++  {
++    return read();
++  }
++  catch ( const std::exception &e )
++  {
++    MDAL::Log::error( MDAL_Status::Err_InvalidData, "Could not read " + file + ": " + e.what() );
++  }
++  catch ( MDAL_Status status )
++  {
++    MDAL::Log::error( status, "Could not read " + file );
++  }
++  catch ( MDAL::Error &e )
++  {
++    MDAL::Log::error( e.status, "Could not read " + file + ": " + e.mssg );
++  }
++  return decltype( read() )();
++}
++
++// Faces and edges that name a vertex the file does not have: the face is emptied, the edge gets no length, so that the numbering
++// of the others (and of the values that belong to them) stays right.
++static void _dropMissingVertices( MDAL::Mesh *mesh )
++{
++  MDAL::MemoryMesh *memory = dynamic_cast<MDAL::MemoryMesh *>( mesh );
++  if ( !memory )
++    return;
++
++  const size_t count = memory->verticesCount();
++  bool changed = false;
++  MDAL::Faces faces = memory->faces();
++  for ( MDAL::Face &face : faces )
++  {
++    if ( std::any_of( face.begin(), face.end(), [count]( size_t v ) { return v >= count; } ) )
++    {
++      face.clear();
++      changed = true;
++    }
++  }
++  if ( changed )
++    memory->setFaces( std::move( faces ) );
++
++  bool edgesChanged = false;
++  MDAL::Edges edges = memory->edges();
++  for ( MDAL::Edge &edge : edges )
++  {
++    if ( edge.startVertex >= count || edge.endVertex >= count )
++    {
++      edge.startVertex = 0;
++      edge.endVertex = 0;
++      edgesChanged = true;
++    }
++  }
++  if ( count == 0 && !edges.empty() )
++  {
++    edges.clear();
++    edgesChanged = true;
++  }
++  if ( edgesChanged )
++    memory->setEdges( std::move( edges ) );
++
++  if ( changed || edgesChanged )
++    MDAL::Log::warning( MDAL_Status::Warn_ElementWithInvalidNode, "left out elements with vertices that do not exist" );
++}
++
+ std::string MDAL::DriverManager::getUris( const std::string &file, const std::string &driverName ) const
+ {
+   if ( !MDAL::fileExists( file ) )
+@@ -66,17 +137,17 @@
+     }
+ 
+     std::unique_ptr<MDAL::Driver> drv( requestedDriver->create() );
+-    return drv->buildUri( file );
++    return _guarded( file, [&] { return drv->buildUri( file ); } );
+   }
+   else
+   {
+     for ( const auto &driver : mDrivers )
+     {
+       if ( ( driver->hasCapability( Capability::ReadMesh ) ) &&
+-           driver->canReadMesh( file ) )
++           _guarded( file, [&] { return driver->canReadMesh( file ); } ) )
+       {
+         std::unique_ptr<MDAL::Driver> drv( driver->create() );
+-        return drv->buildUri( file );
++        return _guarded( file, [&] { return drv->buildUri( file ); } );
+       }
+     }
+   }
+@@ -97,11 +168,12 @@
+   for ( const auto &driver : mDrivers )
+   {
+     if ( ( driver->hasCapability( Capability::ReadMesh ) ) &&
+-         driver->canReadMesh( meshFile ) )
++         _guarded( meshFile, [&] { return driver->canReadMesh( meshFile ); } ) )
+     {
+       std::unique_ptr<MDAL::Driver> drv( driver->create() );
+ 
+-      mesh = drv->load( meshFile, meshName );
++      mesh = _guarded( meshFile, [&] { return drv->load( meshFile, meshName ); } );
++      _dropMissingVertices( mesh.get() );
+       if ( mesh ) // stop if he have the mesh
+         break;
+     }
+@@ -135,7 +207,8 @@
+   }
+ 
+   std::unique_ptr<Driver> drv( requestedDriver->create() );
+-  mesh = drv->load( meshFile, meshName );
++  mesh = _guarded( meshFile, [&] { return drv->load( meshFile, meshName ); } );
++  _dropMissingVertices( mesh.get() );
+ 
+   return mesh;
+ }
+@@ -157,10 +230,10 @@
+   for ( const auto &driver : mDrivers )
+   {
+     if ( driver->hasCapability( Capability::ReadDatasets ) &&
+-         driver->canReadDatasets( datasetFile ) )
++         _guarded( datasetFile, [&] { return driver->canReadDatasets( datasetFile ); } ) )
+     {
+       std::unique_ptr<Driver> drv( driver->create() );
+-      drv->load( datasetFile, mesh );
++      _guarded( datasetFile, [&] { drv->load( datasetFile, mesh ); return true; } );
+       return;
+     }
+   }
+--- a/src/providers/mdal/qgsmdalprovider.cpp
++++ b/src/providers/mdal/qgsmdalprovider.cpp
+@@ -148,7 +148,8 @@
+ 
+ QVector<QgsMeshEdge> QgsMdalProvider::edges() const
+ {
+-  const int edgesCount = edgeCount();
++  const int existingVertices = vertexCount();
++  const int edgesCount = existingVertices > 0 ? edgeCount() : 0;
+   const int bufferSize = std::min( edgesCount, 1000 );
+   QVector<QgsMeshEdge> ret( edgesCount );
+   QVector<int> startBuffer( bufferSize );
+@@ -163,6 +164,8 @@
+     for ( int i = 0; i < edgesRead; i++ )
+     {
+       QgsMeshEdge edge( startBuffer[i], endBuffer[i] );
++      if ( edge.first < 0 || edge.second < 0 || edge.first >= existingVertices || edge.second >= existingVertices )
++        edge = QgsMeshEdge( 0, 0 ); // damaged file: this vertex does not exist
+       ret[edgeIndex + i] = edge;
+     }
+     edgeIndex += edgesRead;
+@@ -176,6 +179,7 @@
+   const int faceOffsetsBufferLen = std::min( faceCount(), 1000 );
+   const int vertexIndicesBufferLen = faceOffsetsBufferLen * 4; // most usually we have quads
+   int facesCount = faceCount();
++  const int existingVertices = vertexCount();
+ 
+   QVector<QgsMeshFace> ret( facesCount );
+   QVector<int> faceOffsetsBuffer( faceOffsetsBufferLen );
+@@ -200,6 +204,11 @@
+       for ( int j = startIndex; j < endIndex; ++j )
+       {
+         int vertexIndex = vertexIndicesBuffer[j];
++        if ( vertexIndex < 0 || vertexIndex >= existingVertices ) // damaged file: this vertex does not exist
++        {
++          face.clear();
++          break;
++        }
+         face.push_back( vertexIndex );
+       }
+       ret[faceIndex + i] = face;

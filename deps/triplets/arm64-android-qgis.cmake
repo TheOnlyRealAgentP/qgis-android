@@ -11,7 +11,8 @@ set(VCPKG_CMAKE_SYSTEM_VERSION 28)
 set(VCPKG_BUILD_TYPE release)
 set(VCPKG_MAKE_BUILD_TRIPLET "--host=aarch64-linux-android")
 set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=arm64-v8a -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON)
-set(VCPKG_C_FLAGS "-fstack-protector-strong")
-set(VCPKG_CXX_FLAGS "-fstack-protector-strong")
+# -ffp-contract=off: the same rounding as on a desktop computer, see scripts/build-qgis.sh
+set(VCPKG_C_FLAGS "-fstack-protector-strong -ffp-contract=off")
+set(VCPKG_CXX_FLAGS "-fstack-protector-strong -ffp-contract=off")
 # Google Play requires 16 KB page alignment.
 set(VCPKG_LINKER_FLAGS "-Wl,-z,max-page-size=16384")

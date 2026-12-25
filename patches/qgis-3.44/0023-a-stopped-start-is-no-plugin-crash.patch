@@ -1,0 +1,70 @@
+--- a/src/app/qgspluginregistry.cpp
++++ b/src/app/qgspluginregistry.cpp
+@@ -471,6 +471,23 @@
+   }
+ }
+ 
++#ifdef Q_OS_ANDROID
++// Android closes a program at any moment, also in the middle of its start. That is no fault of the plugin that happened
++// to be loading, so a plugin is only switched off when it was left behind twice in a row.
++static QString stopCounter( const QString &plugin ) { return QStringLiteral( "/android/pluginStops/%1" ).arg( plugin ); }
++
++static bool leftBehindAgain( const QString &plugin )
++{
++  QgsSettings settings;
++  const bool again = settings.value( stopCounter( plugin ), 0 ).toInt() > 0;
++  if ( again )
++    settings.remove( stopCounter( plugin ) );
++  else
++    settings.setValue( stopCounter( plugin ), 1 );
++  return again;
++}
++#endif
++
+ void QgsPluginRegistry::restoreSessionPlugins( const QString &pluginDirString )
+ {
+   QgsSettings mySettings;
+@@ -504,7 +521,11 @@
+         {
+           // The timestamp is left unremoved and is older than 5 seconds, so it's not coming
+           // from a parallelly running instance.
++#ifdef Q_OS_ANDROID
++          pluginCrashedPreviously = leftBehindAgain( baseName );
++#else
+           pluginCrashedPreviously = true;
++#endif
+         }
+       }
+ 
+@@ -550,6 +571,9 @@
+         mySettings.setValue( QStringLiteral( "Plugins/watchDogTimestamp/%1" ).arg( baseName ), QDateTime::currentDateTime().toSecsSinceEpoch() );
+         loadCppPlugin( myFullPath );
+         mySettings.remove( QStringLiteral( "/Plugins/watchDogTimestamp/%1" ).arg( baseName ) );
++#ifdef Q_OS_ANDROID
++        mySettings.remove( stopCounter( baseName ) );
++#endif
+       }
+     }
+   }
+@@ -604,7 +628,11 @@
+         {
+           // The timestamp is left unremoved and is older than 5 seconds, so it's not coming
+           // from a parallelly running instance.
++#ifdef Q_OS_ANDROID
++          pluginCrashedPreviously = leftBehindAgain( packageName );
++#else
+           pluginCrashedPreviously = true;
++#endif
+         }
+       }
+ 
+@@ -660,6 +688,9 @@
+           loadPythonPlugin( packageName );
+         }
+         mySettings.remove( "/PythonPlugins/watchDogTimestamp/" + packageName );
++#ifdef Q_OS_ANDROID
++        mySettings.remove( stopCounter( packageName ) );
++#endif
+       }
+     }
+     // start - temporary fix for issue #5879, more above

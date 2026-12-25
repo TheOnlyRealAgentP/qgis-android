@@ -42,4 +42,32 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 
 `0018` adds *Privacy Policy* to the Help menu, on Android only. Google Play wants the policy to be reachable inside the app, so the first-start screen links it too.
 
+`0019` (4.4 only) calls a matrix singular when it nearly is. GSL waits for a pivot of exactly zero; with ARM's rounding that zero comes out as 1e-16, and interpolation through points on one line gave values like 1e18 in place of an error. The LTS has no such code.
+
+`0020` and `0021` keep a damaged mesh or point cloud file from ending the program. Such a file is refused with a message now, or read as far as it makes sense. Found by changing and cutting real files at random, see [stress tests](../docs/how-it-works.md#8-stress-tests).
+
+`0022` keeps unsaved work when Android stops the app, see [how it works](../docs/how-it-works.md#5-unsaved-work). The code itself is in `qgis-additions/`.
+
+`0023` switches a plugin off only when two starts in a row ended while it was loading. QGIS does it after one, but on Android a start also ends when somebody swipes the app away.
+
+`0024` (4.4 only) shows the notice about DB Manager once instead of at every start.
+
+`0025` refuses to draw a picture that doesn't fit into the free memory. Android hands out more memory than there is and ends the app once it is used. Now QGIS's own message appears and asks for a lower resolution.
+
+`0026` keeps the old project when saving fails. QGIS emptied or removed the old file before the new one was complete, so a full storage cost both. The new file is now written beside the old one and takes its place at the end.
+
+`0030` checks that a saved project really is on the storage before it replaces the old one. In Android's shared folders, writing to a full storage doesn't fail. The data is dropped later, and only a program that asks (`fsync`) hears about it.
+
+`common/0027` stops saving edits at the first failure. QGIS went on with every remaining feature. On a full storage SQLite has ended the transaction by then, so the rest was saved one by one, and once more at the next try.
+
+`0028` shows a sensible number of decimals when all values are equal, or a distance is zero. The formula gives infinity there. Turned into an integer that is "the default" on Intel processors, but two billion on ARM, and writing that many digits ended the app.
+
+`0029` adds a missing `return` after an error in the legend of an ArcGIS map layer. The sign-in page of a hotel network was enough to end the app.
+
+`0031` counts the features again after a commit has failed. GDAL still included the ones that had been taken back.
+
+The library netCDF has a patch of its own, `deps/ports/netcdf-c/damaged-header.patch`. A damaged file of 4 KB can claim a name of 4 GB, and the library asked for that much memory. Now a count is compared with the size of the file first.
+
+SQLite has one too, `deps/ports/sqlite3/failed-commit-stays-failed.patch`. When a commit fails while the file is being synced, and the file is closed while the storage is still full, the changes came back at the next opening, although the program had reported them as not saved. Saving again then stored them twice.
+
 `python/scipy.patch` leaves out a call that Android only has from version 16 on.

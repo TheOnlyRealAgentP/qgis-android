@@ -1,0 +1,50 @@
+--- a/src/core/qgsmatrixsolver.cpp
++++ b/src/core/qgsmatrixsolver.cpp
+@@ -17,6 +17,9 @@
+ #include "qgsconfig.h"
+ #include "qgsmatrixsolver.h"
+ 
++#include <algorithm>
++#include <cmath>
++#include <limits>
+ #include <mutex>
+ 
+ #include "qgsexception.h"
+@@ -215,6 +218,22 @@
+   gsl_permutation *p = mData->permutations[dimension];
+   int signum = 0;
+   gsl_linalg_LU_decomp( A, p, &signum );
++
++  // GSL only calls a matrix singular if a pivot is exactly zero. With fused multiply-add (ARM, newer Intel builds) such a pivot
++  // comes out as a rounding error instead, and dividing by it gives results like 1e18: compare with the largest pivot.
++  double largestPivot = 0;
++  double smallestPivot = std::numeric_limits<double>::max();
++  for ( int i = 0; i < dimension; ++i )
++  {
++    const double pivot = std::fabs( gsl_matrix_get( A, i, i ) );
++    largestPivot = std::max( largestPivot, pivot );
++    smallestPivot = std::min( smallestPivot, pivot );
++  }
++  if ( !( smallestPivot > largestPivot * dimension * std::numeric_limits<double>::epsilon() ) )
++  {
++    return false;
++  }
++
+   if ( gsl_linalg_LU_solve( A, p, &B_view.vector, &X_view.vector ) != 0 )
+   {
+     return false;
+@@ -260,7 +279,13 @@
+   }
+ 
+   // Solve SVD: U * S * V^T * x = b with singular value truncation
+-  // gsl_linalg_SV_solve automatically uses pseudo-inverse for singular values < tol
++  // gsl_linalg_SV_solve leaves out singular values that are exactly zero, so set those that are only rounding errors to zero
++  const double tolerance = gsl_vector_get( &S.vector, 0 ) * dimension * std::numeric_limits<double>::epsilon();
++  for ( int i = 0; i < dimension; ++i )
++  {
++    if ( gsl_vector_get( &S.vector, i ) <= tolerance )
++      gsl_vector_set( &S.vector, i, 0.0 );
++  }
+   if ( gsl_linalg_SV_solve( A, &V.matrix, &S.vector, &b.vector, &x.vector ) != 0 )
+   {
+     return false;

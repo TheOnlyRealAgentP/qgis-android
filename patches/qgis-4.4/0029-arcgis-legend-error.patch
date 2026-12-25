@@ -1,0 +1,10 @@
+--- a/src/providers/arcgisrest/qgsamsprovider.cpp
++++ b/src/providers/arcgisrest/qgsamsprovider.cpp
+@@ -123,6 +123,7 @@
+   if ( doc.isNull() )
+   {
+     emit error( u"Parsing error: %1"_s.arg( err.errorString() ) );
++    return; // whoever listens has deleted this object by now
+   }
+   QVariantMap queryResults = doc.object().toVariantMap();
+   QgsDataSourceUri dataSource( mProvider->dataSourceUri() );

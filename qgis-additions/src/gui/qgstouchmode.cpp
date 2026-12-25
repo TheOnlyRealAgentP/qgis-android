@@ -24,32 +24,46 @@
 #include "qgsplotcanvas.h"
 #include "qgssettings.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QAbstractSlider>
 #include <QAbstractSpinBox>
+#include <QAbstractTextDocumentLayout>
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QDialog>
+#include <QDockWidget>
 #include <QFileDialog>
 #include <QGestureEvent>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QInputMethod>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 #include <QLabel>
+#include <QLineEdit>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPainter>
+#include <QPointer>
 #include <QPointingDevice>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QScroller>
 #include <QSizeGrip>
 #include <QSplitterHandle>
+#include <QStatusBar>
+#include <QStyleHints>
 #include <QStyleOption>
+#include <QTextBrowser>
 #include <QThread>
 #include <QToolBar>
 #include <QToolButton>
@@ -224,6 +238,23 @@ static QAbstractScrollArea *scrollAreaFor( QWidget *widget )
   return nullptr;
 }
 
+#ifdef Q_OS_ANDROID
+static void fitAllToScreen( QMainWindow *window );
+
+//! Tells the activity where on the screen the text cursor is, and whether that is in the main window
+static void typingAt()
+{
+  const QWindow *window = QGuiApplication::focusWindow();
+  if ( !window )
+    return;
+  const QInputMethod *keyboard = QGuiApplication::inputMethod();
+  const QWidget *widget = QApplication::activeWindow();
+  const double margin = 24;      // the rest of the line, and its frame
+  const int bottom = static_cast<int>( ( window->mapToGlobal( QPointF( 0, keyboard->cursorRectangle().bottom() ) ).y() + margin ) * window->devicePixelRatio() );
+  QJniObject::callStaticMethod<void>( "io/github/theonlyrealagentp/qtabgis/DesktopActivity", "typingAt", "(IZ)V", bottom, static_cast<jboolean>( !widget || qobject_cast<const QMainWindow *>( widget ) ) );
+}
+#endif
+
 QgsTouchMode *QgsTouchMode::instance()
 {
   static QPointer<QgsTouchMode> sInstance;
@@ -273,6 +304,64 @@ QgsTouchMode::QgsTouchMode( QObject *parent )
       }
     } );
   } );
+
+#ifdef Q_OS_ANDROID
+  // the activity moves the program so that the keyboard never covers the line being typed (DesktopActivity.java)
+  connect( qApp, &QGuiApplication::focusWindowChanged, this, &typingAt );
+  connect( QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, this, &typingAt );
+  connect( QGuiApplication::inputMethod(), &QInputMethod::cursorRectangleChanged, this, &typingAt );
+
+  // After a change of the screen it takes a moment until Android, the screen and the window agree about the size
+  QTimer *settled = new QTimer( this );
+  settled->setSingleShot( true );
+  settled->setInterval( 500 );
+  connect( settled, &QTimer::timeout, this, [] {
+    const QWidgetList windows = QApplication::topLevelWidgets();
+    for ( QWidget *widget : windows )
+    {
+      if ( QMainWindow *window = widget->isVisible() ? qobject_cast<QMainWindow *>( widget ) : nullptr )
+        fitAllToScreen( window );
+    }
+  } );
+  const auto follow = [this, settled]( QScreen *screen ) {
+    connect( screen, &QScreen::geometryChanged, settled, qOverload<>( &QTimer::start ) );
+    connect( screen, &QScreen::availableGeometryChanged, settled, qOverload<>( &QTimer::start ) );
+    connect( screen, &QScreen::logicalDotsPerInchChanged, settled, qOverload<>( &QTimer::start ) );
+  };
+  const QList<QScreen *> screens = QGuiApplication::screens();
+  for ( QScreen *screen : screens )
+    follow( screen );
+  connect( qApp, &QGuiApplication::screenAdded, this, follow );
+  connect( qApp, &QGuiApplication::applicationStateChanged, settled, [settled]( Qt::ApplicationState state ) {
+    if ( state == Qt::ApplicationActive )
+      settled->start();
+  } );
+
+  // Android turns dark in the evening, while the program runs. Widgets with a style sheet, and all in them, keep the
+  // colors from when it was read: half of the program would stay light, with black text on dark and white on light.
+  connect( QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+    QTimer::singleShot( 0, this, [] {
+      QList<QPointer<QWidget>> styled;
+      const QWidgetList widgets = QApplication::allWidgets();
+      for ( QWidget *widget : widgets )
+      {
+        if ( !widget->styleSheet().isEmpty() )
+          styled << widget;
+      }
+      for ( const QPointer<QWidget> &widget : std::as_const( styled ) )
+      {
+        if ( widget )
+          widget->setStyleSheet( widget->styleSheet() );
+      }
+      // the message in the status bar has the text color of the start written into its style
+      for ( const QPointer<QWidget> &widget : std::as_const( styled ) )
+      {
+        if ( widget && widget->parentWidget() && widget->parentWidget()->inherits( "QgsStatusBar" ) && qobject_cast<QLineEdit *>( widget ) )
+          widget->setStyleSheet( QStringLiteral( "* { border: 0; background-color: rgba(0, 0, 0, 0); color: %1; }" ).arg( widget->parentWidget()->palette().color( QPalette::WindowText ).name() ) );
+      }
+    } );
+  } );
+#endif
 
   qApp->installEventFilter( this );
 }
@@ -332,6 +421,19 @@ QToolBar *QgsTouchMode::createToolBar( QMainWindow *window )
     window->setMinimumHeight( 1 );
     if ( window->windowHandle() )
       window->resize( window->width(), window->windowHandle()->height() );
+
+    // Parts that can't get lower push the ones below them behind the status bar. It is not needed while typing elsewhere.
+    QStatusBar *bar = window->findChild<QStatusBar *>( QString(), Qt::FindDirectChildrenOnly );
+    if ( !bar )
+      return;
+    const QWidget *typing = QApplication::focusWidget();
+    const bool tight = QGuiApplication::inputMethod()->isVisible() && !( typing && bar->isAncestorOf( typing ) )
+                       && window->layout()->minimumSize().height() > window->height();
+    if ( tight ? bar->isVisible() : bar->property( "noRoom" ).toBool() )
+    {
+      bar->setProperty( "noRoom", tight );
+      bar->setVisible( !tight );
+    }
   } );
 
   connect( this, &QgsTouchMode::activeChanged, toolBar, &QToolBar::setVisible );
@@ -347,8 +449,30 @@ Qt::KeyboardModifiers QgsTouchMode::modifiers() const
   return mods;
 }
 
+//! The bar above the map cuts its text off after one line and offers arrows too small for a finger: up to four lines are shown instead
+static void showWholeMessage( QTextBrowser *text )
+{
+  const int line = text->fontMetrics().lineSpacing();
+  const int height = std::min( static_cast<int>( std::ceil( text->document()->size().height() ) ), 4 * line + line / 2 );
+  if ( height <= text->height() || height <= line * 3 / 2 )
+    return;
+  static const QRegularExpression sHeights( QStringLiteral( "max-height:[^;]*; min-height:[^;]*;" ) );
+  QString style = text->styleSheet();
+  style.replace( sHeights, QStringLiteral( "max-height: %1px; min-height: %1px;" ).arg( height ) );
+  if ( style != text->styleSheet() )
+    text->setStyleSheet( style );
+}
+
 void QgsTouchMode::prepareWidget( QWidget *widget )
 {
+  if ( QTextBrowser *text = widget->parentWidget() && widget->parentWidget()->inherits( "QgsMessageBarItem" ) ? qobject_cast<QTextBrowser *>( widget ) : nullptr )
+  {
+    if ( !text->property( "wholeMessage" ).toBool() )        // once, however often it is shown
+      connect( text->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, text, [text] { showWholeMessage( text ); }, Qt::QueuedConnection );
+    text->setProperty( "wholeMessage", true );
+    QTimer::singleShot( 0, text, [text] { showWholeMessage( text ); } );
+  }
+
   // a drawing gets the fingers themselves, everything else keeps the mouse events Qt makes from them
   if ( zoomableView( widget ) )
     widget->setAttribute( Qt::WA_AcceptTouchEvents );
@@ -387,18 +511,66 @@ static void fitStatusBar( QMainWindow *window )
   }
 }
 
+//! The layout and model windows cover the whole program. Without a window frame the only way back would be deep in a menu.
+static void addCloseButton( QMainWindow *window )
+{
+  QMenuBar *bar = qobject_cast<QMenuBar *>( window->menuWidget() );
+  if ( !bar || bar->cornerWidget() || window->inherits( "QgisApp" ) )
+    return;
+
+  QToolButton *close = new QToolButton( bar );
+  close->setObjectName( QStringLiteral( "mTouchCloseWindow" ) );
+  close->setIcon( QgsApplication::getThemeIcon( QStringLiteral( "/mIconClose.svg" ) ) );
+  close->setText( QgsTouchMode::tr( "Close" ) );
+  close->setToolTip( QgsTouchMode::tr( "Back to the main window" ) );
+  close->setToolButtonStyle( Qt::ToolButtonTextBesideIcon );
+  close->setAutoRaise( true );
+  close->setFocusPolicy( Qt::NoFocus );
+  QObject::connect( close, &QToolButton::clicked, window, &QWidget::close );
+  bar->setCornerWidget( close );
+  close->show();
+}
+
 //! A main window that once needed more room than the screen has would keep that width, with its right side out of reach
 static void fitToScreen( QMainWindow *window )
 {
-  const int width = window->screen()->availableGeometry().width();
-  if ( window->width() > width )
+  const QSize screen = window->screen()->availableGeometry().size();
+  if ( window->width() > screen.width() )
   {
     window->setMinimumWidth( 1 );      // its parts share what there is
-    window->resize( width, window->height() );
+    window->resize( screen.width(), window->height() );
   }
+  // The same with many panels below each other. At the very start the window is not in use yet, and has no real size.
+  if ( window->height() > screen.height() && window->isActiveWindow() )
+  {
+    window->setMinimumHeight( 1 );
+    window->resize( window->width(), screen.height() );
+  }
+  // On another monitor, or after a change of Android's screen zoom, a point has another size. The window keeps its number
+  // of points and would leave a part of the screen empty.
+  if ( window->isActiveWindow() && !QGuiApplication::inputMethod()->isVisible() && ( window->width() < screen.width() || window->height() < screen.height() ) )
+    window->resize( screen );
   fitStatusBar( window );
 }
 #endif
+
+//! A dialog that asks for more than the screen has gets what there is. Its lists and pages, the largest parts, give way.
+static void keepOnScreen( QDialog *dialog )
+{
+  const QRect available = dialog->screen()->availableGeometry();
+  if ( dialog->minimumWidth() > available.width() )
+    dialog->setMinimumWidth( available.width() );
+  if ( dialog->minimumHeight() > available.height() )
+    dialog->setMinimumHeight( available.height() );
+  if ( available.contains( dialog->geometry() ) )
+    return;
+
+  dialog->resize( dialog->size().boundedTo( available.size() ) );
+  QRect inside( dialog->pos(), dialog->size() );
+  inside.moveLeft( std::clamp( inside.left(), available.left(), available.left() + available.width() - inside.width() ) );
+  inside.moveTop( std::clamp( inside.top(), available.top(), available.top() + available.height() - inside.height() ) );
+  dialog->move( inside.topLeft() );
+}
 
 static void fitToScreen( QDialog *dialog )
 {
@@ -408,6 +580,7 @@ static void fitToScreen( QDialog *dialog )
   if ( qobject_cast<QFileDialog *>( dialog ) || qobject_cast<QgsOptionsDialogBase *>( dialog ) || dialog->inherits( "QgsProcessingAlgorithmDialogBase" ) )
     size = size.expandedTo( available.size() * 0.8 );
   size = size.boundedTo( available.size() );
+  keepOnScreen( dialog );
   if ( size == dialog->size() && available.contains( dialog->geometry() ) )
     return;
 
@@ -417,26 +590,56 @@ static void fitToScreen( QDialog *dialog )
   dialog->move( centered.topLeft() );
 }
 
+#ifdef Q_OS_ANDROID
+//! The main window, and with it the dialogs in front of it
+static void fitAllToScreen( QMainWindow *window )
+{
+  fitToScreen( window );
+  // the screen may have been turned, or now be shared with another app; the keyboard only comes and goes
+  if ( QGuiApplication::inputMethod()->isVisible() )
+    return;
+  const QWidgetList windows = QApplication::topLevelWidgets();
+  for ( QWidget *other : windows )
+  {
+    if ( QDialog *dialog = other->isVisible() ? qobject_cast<QDialog *>( other ) : nullptr )
+      keepOnScreen( dialog );
+  }
+}
+#endif
+
 bool QgsTouchMode::eventFilter( QObject *object, QEvent *event )
 {
 #ifdef Q_OS_ANDROID
-  // Back closes the menu or dialog in front, or cancels the current tool. It never quits the application.
+  // Back closes the menu or window in front, or cancels the current tool. It never quits the application.
   if ( event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease )
   {
     if ( static_cast<QKeyEvent *>( event )->key() == Qt::Key_Back )
     {
       if ( event->type() == QEvent::KeyRelease )
+      {
+        const QPointer<QWidget> front = QApplication::activePopupWidget() || QApplication::activeModalWidget() ? nullptr : QApplication::activeWindow();
         sendKey( Qt::Key_Escape );
+        // A second map, a table or a panel in its own window covers the program, and does not listen to Escape
+        if ( front )
+          QTimer::singleShot( 30, this, [front] {
+            if ( !front || !front->isVisible() || QApplication::activeWindow() != front )
+              return;
+            if ( QDockWidget *panel = qobject_cast<QDockWidget *>( front ) )
+              panel->setFloating( false );
+            else if ( qobject_cast<QDialog *>( front ) )
+              front->close();
+          } );
+      }
       event->accept();
       return true;
     }
   }
   // Asked again when the window is ready for use: at the start its size can come before the size of the screen
-  if ( ( event->type() == QEvent::Resize || event->type() == QEvent::WindowActivate ) && object->isWidgetType() )
+  if ( ( event->type() == QEvent::Resize || event->type() == QEvent::WindowActivate || event->type() == QEvent::DevicePixelRatioChange ) && object->isWidgetType() )
   {
     QMainWindow *window = qobject_cast<QMainWindow *>( object );
     if ( window && window->isWindow() )
-      QTimer::singleShot( 0, window, [window] { fitToScreen( window ); } );
+      QTimer::singleShot( 0, window, [window] { fitAllToScreen( window ); } );
   }
 #endif
 
@@ -452,6 +655,10 @@ bool QgsTouchMode::eventFilter( QObject *object, QEvent *event )
     case QEvent::Show:
     {
       prepareWidget( widget );
+#ifdef Q_OS_ANDROID
+      if ( QMainWindow *window = widget->isWindow() ? qobject_cast<QMainWindow *>( widget ) : nullptr )
+        addCloseButton( window );
+#endif
       if ( QDialog *dialog = widget->isWindow() ? qobject_cast<QDialog *>( widget ) : nullptr )
       {
         if ( QGuiApplication::platformName() == QLatin1String( "android" ) || qEnvironmentVariableIsSet( "QGIS_TOUCH_TITLE_BARS" ) )
@@ -463,6 +670,15 @@ bool QgsTouchMode::eventFilter( QObject *object, QEvent *event )
         // QGIS puts back the size and place the dialog had last time, right after this
         QTimer::singleShot( 0, dialog, [dialog] { fitToScreen( dialog ); } );
       }
+      return false;
+    }
+
+    // another page can ask for more room than the one before
+    case QEvent::Resize:
+    {
+      QDialog *dialog = widget->isWindow() && widget->isVisible() ? qobject_cast<QDialog *>( widget ) : nullptr;
+      if ( dialog && !dialog->screen()->availableGeometry().contains( dialog->geometry() ) )
+        QTimer::singleShot( 0, dialog, [dialog] { keepOnScreen( dialog ); } );
       return false;
     }
 

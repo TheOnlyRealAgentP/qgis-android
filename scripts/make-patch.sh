@@ -7,8 +7,9 @@ repo=$(cd "$(dirname "$0")/.." && pwd); work=${GIS_WORK:-$(dirname "$repo")}; . 
 name=$1 edit=$(realpath "$2"); shift 2
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 for v in "$QGIS_CURRENT" "$QGIS_LTS"; do
-  for f in "$@"; do for s in a b; do mkdir -p "$t/$v/$s/$(dirname "$f")"; cp "$work/src/qgis-$v/$f" "$t/$v/$s/$f"; done; done
-  (cd "$t/$v/b" && python3 "$edit" "$@")
+  files=(); for f in "$@"; do [ -e "$work/src/qgis-$v/$f" ] && files+=("$f"); done      # some files live elsewhere in one version
+  for f in "${files[@]}"; do for s in a b; do mkdir -p "$t/$v/$s/$(dirname "$f")"; cp "$work/src/qgis-$v/$f" "$t/$v/$s/$f"; done; done
+  (cd "$t/$v/b" && python3 "$edit" "${files[@]}")
   (cd "$t/$v" && diff -u -r a b | grep -v '^diff ' | sed -E 's/^(---|\+\+\+) ([^\t]+)\t.*/\1 \2/' > p.patch) || true
   [ -s "$t/$v/p.patch" ] || { echo "no change for $v"; exit 1; }
 done

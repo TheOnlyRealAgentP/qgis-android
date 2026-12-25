@@ -1,0 +1,22 @@
+--- a/python/plugins/db_manager/db_manager_plugin.py
++++ b/python/plugins/db_manager/db_manager_plugin.py
+@@ -20,6 +20,7 @@
+ 
+ from qgis.core import (
+     Qgis,
++    QgsSettings,
+ )
+ from qgis.PyQt import sip
+ from qgis.PyQt.QtWidgets import QApplication, QPushButton
+@@ -40,7 +41,10 @@
+                 tabIndex=0, searchTerm=r"DB Manager \\(community\\)"
+             )
+ 
+-        if self.iface.messageBar() is not None:
++        # said once is enough: on a tablet the notice would cover the map at every start
++        told = QgsSettings().value("android/dbManagerNotice", False, type=bool)
++        QgsSettings().setValue("android/dbManagerNotice", True)
++        if self.iface.messageBar() is not None and not told:
+             message_widget = self.iface.messageBar().createMessage(
+                 QApplication.translate("DBManagerPlugin", "DB Manager"),
+                 QApplication.translate(

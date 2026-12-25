@@ -1,0 +1,40 @@
+--- a/src/core/layout/qgslayoutexporter.cpp
++++ b/src/core/layout/qgslayoutexporter.cpp
+@@ -17,6 +17,7 @@
+ #include "qgslayoutexporter.h"
+ 
+ #include "qgsabstractlayoutiterator.h"
++#include "qgsandroidmemory.h"
+ #include "qgsfeedback.h"
+ #include "qgslabelingresults.h"
+ #include "qgslayout.h"
+@@ -310,6 +311,9 @@
+   int width = imageSize.isValid() ? imageSize.width() : static_cast< int >( resolution * region.width() / oneInchInLayoutUnits );
+   int height = imageSize.isValid() ? imageSize.height() : static_cast< int >( resolution * region.height() / oneInchInLayoutUnits );
+ 
++  if ( !qgsPictureFitsIntoMemory( QSize( width, height ) ) )
++    return QImage();
++
+   QImage image( QSize( width, height ), QImage::Format_ARGB32 );
+   if ( !image.isNull() )
+   {
+--- a/src/core/maprenderer/qgsmaprenderertask.cpp
++++ b/src/core/maprenderer/qgsmaprenderertask.cpp
+@@ -22,6 +22,7 @@
+ #include <memory>
+ 
+ #include "qgsabstractgeopdfexporter.h"
++#include "qgsandroidmemory.h"
+ #include "qgsannotation.h"
+ #include "qgsannotationmanager.h"
+ #include "qgsfeaturerequest.h"
+@@ -489,7 +490,8 @@
+   if ( !mDestPainter )
+   {
+     // save rendered map to an image file
+-    mImage = QImage( mMapSettings.outputSize() * mMapSettings.devicePixelRatio(), QImage::Format_ARGB32 );
++    const QSize imageSize = mMapSettings.outputSize() * mMapSettings.devicePixelRatio();
++    mImage = qgsPictureFitsIntoMemory( imageSize ) ? QImage( imageSize, QImage::Format_ARGB32 ) : QImage();
+     if ( mImage.isNull() )
+     {
+       mErrored = true;

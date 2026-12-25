@@ -1,0 +1,116 @@
+--- a/src/core/project/qgsproject.cpp
++++ b/src/core/project/qgsproject.cpp
+@@ -89,6 +89,7 @@
+ #include <QStandardPaths>
+ #include <QUuid>
+ #include <QRegularExpression>
++#include <QSaveFile>
+ #include <QThreadPool>
+ 
+ #ifdef _MSC_VER
+@@ -3579,11 +3580,12 @@
+     utime( backupFile.fileName().toUtf8().constData(), &tb );
+   }
+ 
+-  if ( !projectFile.open( QIODevice::WriteOnly | QIODevice::Truncate ) )
++  // The new file is written beside the old one and takes its place once it is complete: a full disk, or a program that is
++  // stopped halfway, leaves the project as it was.
++  QSaveFile newFile( filename );
++  newFile.setDirectWriteFallback( true );
++  if ( !newFile.open( QIODevice::WriteOnly ) )
+   {
+-    projectFile.close();         // even though we got an error, let's make
+-    // sure it's closed anyway
+-
+     setError( tr( "Unable to save to file %1" ).arg( projectFile.fileName() ) );
+     return false;
+   }
+@@ -3602,22 +3604,17 @@
+     while ( ok && !tempFile.atEnd() )
+     {
+       ba = tempFile.read( 10240 );
+-      ok &= projectFile.write( ba ) == ba.size();
++      ok &= newFile.write( ba ) == ba.size();
+     }
+ 
+-    ok &= projectFile.error() == QFile::NoError;
+-
+-    projectFile.close();
++    ok = ok && newFile.commit();
+   }
+ 
+   tempFile.close();
+ 
+   if ( !ok )
+   {
+-    setError( tr( "Unable to save to file %1. Your project "
+-                  "may be corrupted on disk. Try clearing some space on the volume and "
+-                  "check file permissions before pressing save again." )
+-              .arg( projectFile.fileName() ) );
++    setError( tr( "Unable to save to file %1. The project on disk is still the one from before. Try clearing some space on the volume and check file permissions before pressing save again." ).arg( projectFile.fileName() ) );
+     return false;
+   }
+ 
+--- a/src/core/qgsarchive.cpp
++++ b/src/core/qgsarchive.cpp
+@@ -26,6 +26,8 @@
+ #include <windows.h>
+ #endif
+ 
++#include <QFile>
++#include <QSaveFile>
+ #include <QStandardPaths>
+ #include <QUuid>
+ 
+@@ -74,36 +76,24 @@
+     return false;
+   }
+ 
+-  QString target {filename};
+-
+-  // remove existing zip file
+-  if ( QFile::exists( target ) )
++  // The new file is written beside the old one and takes its place once it is complete. The temporary folder is often on
++  // another file system (on Android always), where moving means copying: a full disk, or a program that is stopped halfway,
++  // must not cost the project that was there before.
++  QFile zipped( tempPath );
++  QSaveFile target( filename );    // follows symlinks
++  target.setDirectWriteFallback( true );
++  bool ok = zipped.open( QIODevice::ReadOnly ) && target.open( QIODevice::WriteOnly );
++  while ( ok && !zipped.atEnd() )
+   {
+-    // If symlink -> we want to write to its target instead
+-    const QFileInfo targetFileInfo( target );
+-    target = targetFileInfo.canonicalFilePath();
+-    // If target still exists, remove (might not exist if was a dangling symlink)
+-    if ( QFile::exists( target ) )
+-      QFile::remove( target );
++    const QByteArray block = zipped.read( 1024 * 1024 );
++    ok = !block.isEmpty() && target.write( block ) == block.size();
+   }
+-
+-#ifdef Q_OS_WIN
+-  // Clear temporary flag (see GH #32118)
+-  DWORD dwAttrs;
+-#ifdef UNICODE
+-  dwAttrs = GetFileAttributes( qUtf16Printable( tempPath ) );
+-  SetFileAttributes( qUtf16Printable( tempPath ), dwAttrs & ~ FILE_ATTRIBUTE_TEMPORARY );
+-#else
+-  dwAttrs = GetFileAttributes( tempPath.toLocal8Bit( ).data( ) );
+-  SetFileAttributes( tempPath.toLocal8Bit( ).data( ), dwAttrs & ~ FILE_ATTRIBUTE_TEMPORARY );
+-#endif
+-
+-#endif // Q_OS_WIN
+-
+-  // save zip archive
+-  if ( !QFile::rename( tempPath, target ) )
++  ok = ok && target.commit();
++  zipped.close();
++  QFile::remove( tempPath );
++  if ( !ok )
+   {
+-    const QString err = QObject::tr( "Unable to save zip file '%1'" ).arg( target );
++    const QString err = QObject::tr( "Unable to save zip file '%1'" ).arg( filename );
+     QgsMessageLog::logMessage( err, QStringLiteral( "QgsArchive" ) );
+     return false;
+   }

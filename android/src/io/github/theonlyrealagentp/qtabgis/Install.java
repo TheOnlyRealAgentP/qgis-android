@@ -2,6 +2,7 @@
 package io.github.theonlyrealagentp.qtabgis;
 
 import android.content.Context;
+import android.os.storage.StorageManager;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -21,6 +22,8 @@ import java.util.zip.ZipInputStream;
 /** Where the desktop's files live, and how they get there from the APK. */
 final class Install {
     interface Progress { void done(int files, int total); }
+
+    private static final long ROOM = 20L << 20;
 
     /** Works as the "install prefix" the desktop build expects: share/, lib/, bin/, python/. */
     static File prefix(Context c) { return new File(c.getFilesDir(), "desktop"); }
@@ -46,7 +49,37 @@ final class Install {
         }
     }
 
-    static void unpack(Context c, Progress progress) throws IOException {
+    /**
+     * Not even room for settings and QGIS's own small databases? Then a start ends in messages nobody can make sense of.
+     * Android first clears what other apps have cached, if that helps.
+     */
+    static boolean full(Context c) {
+        File d = c.getFilesDir();
+        if (d.getUsableSpace() >= ROOM) return false;
+        try {
+            StorageManager storage = c.getSystemService(StorageManager.class);
+            storage.allocateBytes(storage.getUuidForPath(d), ROOM);
+        } catch (IOException | RuntimeException e) {
+            return true;
+        }
+        return d.getUsableSpace() < ROOM;
+    }
+
+    /**
+     * One at a time: whoever leaves during the set-up and comes back starts it again while the first one is still busy, and
+     * two of them would delete each other's files. The second one waits, and finds the work done.
+     */
+    static synchronized void unpack(Context c, Progress progress) throws IOException {
+        if (!needed(c)) return;
+        try {
+            copy(c, progress);
+        } catch (IOException e) {
+            delete(new File(c.getFilesDir(), "desktop.new"));     // half of it only fills the storage further
+            throw e;
+        }
+    }
+
+    private static void copy(Context c, Progress progress) throws IOException {
         String version = packed(c);
         int total = Integer.parseInt(version.split(" ")[1]), n = 0;
         File root = prefix(c), next = new File(c.getFilesDir(), "desktop.new");

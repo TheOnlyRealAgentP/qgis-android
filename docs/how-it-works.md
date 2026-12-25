@@ -79,6 +79,21 @@ snprintf(module, sizeof module, "osgeo_utils.%s", name);
 An update unpacks into `desktop.new` and swaps it in only when every file is there, so an interrupted
 update can't leave half an installation.
 
+People don't always wait for that. Who leaves during the set-up and comes back would start a second one, and the two would delete each
+other's files. So there is only ever one, and the second visitor waits for it:
+
+```java
+static synchronized void unpack(Context c, Progress progress) throws IOException {
+    if (!needed(c)) return;
+```
+
+After an update, Android's list of recent apps opens the desktop directly, past the set-up: the new program would run with the old
+data. `Factory.java` lets the set-up take the desktop's place until the data is there:
+
+```java
+if (name.equals(DesktopActivity.class.getName()) && Install.needed(app)) name = SetupActivity.class.getName();
+```
+
 ## 3. Changes to QGIS
 
 All of them are in `patches/`. The two that matter most:
@@ -129,7 +144,7 @@ on by default, with a switch at **View ▸ Touch Mode**.
 | Long press | Right click: finishes a line, opens a layer's menu |
 | Swipe on a list, table, panel or code | Scrolls it |
 | Hold a moment, then move | Drags, for example to reorder layers |
-| Back | Closes the dialog or cancels the tool. It never quits |
+| Back | Closes the menu or window in front, puts a floating panel back, or cancels the tool. It never quits |
 
 When a finger comes down on a list, nobody knows yet whether it is a tap, a swipe, a drag or a long press.
 So the press is kept back until the finger tells:
@@ -176,9 +191,17 @@ qt-cmake -S tests/touch -B build/touch -G Ninja && cmake --build build/touch && 
 Android draws no frames around windows, so dialogs had no title and couldn't be moved or closed with a tap. Touch
 mode adds a title bar, opens large dialogs at 80% of the screen or more, and keeps them on it.
 
-The on-screen keyboard takes half of the screen. The panels together ask for more height than what is left, and a
-window that can't get that low loses its lower end, where the typing happens. Once the keyboard has been seen, the
-panels share what there is:
+The on-screen keyboard takes half of the screen. On a large tablet the main window gets smaller, so that all of it stays
+in reach. A dialog, or the window of a small tablet, would have nothing left. That one keeps its size and moves up, just
+far enough to see the line that is being typed. The C++ side tells where the text cursor is, `DesktopActivity.java` moves the window:
+
+```java
+int room = content.getHeight() - content.getPaddingTop() - content.getPaddingBottom() - covered;
+program.setTranslationY(covered > 0 ? -Math.max(0, Math.min(covered, cursor - room)) : 0);
+```
+
+The panels together ask for more height than a small window has, and it would lose its lower end, where the typing
+happens. Once the keyboard has been seen, the panels share what there is:
 
 ```cpp
 connect( QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, window, [window] {
@@ -198,6 +221,13 @@ if ( window->width() > width )
 }
 ```
 
+Layouts, the Model Designer and a second map open in windows of their own, as large as the screen. Without a frame there was
+no way out of them. *Back* closes them, and there is a **Close** button at the top right.
+
+The program follows when the screen changes: rotation, split screen, Android's screen zoom, dark theme in the middle of a session.
+Two things had to be added for that. Qt 6.11 can ask for the new pixel density a moment before Android has it, and never asks
+again; `QtDensity.java` tells it once more. And QGIS sets some of its colors once, at the start, so they are set again when the theme changes.
+
 ### Typing
 
 Android hands over typed text while its own thread waits for the app. If that text opens a window, such as
@@ -213,7 +243,29 @@ surface arrives.
  }
 ```
 
-## 5. Python, plugins and Processing
+## 5. Unsaved work
+
+Desktop systems ask before they end a program. Android doesn't: an app in the background is stopped as soon as the memory is
+needed, and QGIS would lose everything since the last save. `qgis-additions/src/app/qgssessionkeeper.cpp` makes a copy whenever the
+app goes to the background, and every three minutes. It holds the project, the contents of temporary layers and the edits
+that were not committed yet. Saving or closing the project deletes it. If it is still there at the next start, QGIS asks:
+
+![The question after a session that Android ended](images/qgis-4.4.1-restore-your-work.jpg)
+
+Android can also stop the app while it writes. So the copy is written to a new folder first, and takes the old one's place in one step:
+
+```cpp
+if ( QDir().mkpath( fresh ) && write( fresh ) )
+{
+  QDir( mFolder ).removeRecursively();
+  QDir().rename( fresh, mFolder );
+}
+```
+
+Restored edits are edits again, in an open editing session: they can be undone, saved or thrown away. Temporary layers with more than
+300,000 features in total are left out, because Android gives an app only a few seconds after it leaves the screen. A message names them after the restore.
+
+## 6. Python, plugins and Processing
 
 Plugins need CPython, PyQt6 and QGIS's own bindings, all compiled for ARM.
 
@@ -248,7 +300,7 @@ _new(m.QTextStream, "setCodec", _set_codec)
 Of the 160 most downloaded plugins for 3.44, 130 load with it, about twice as many as without. The current version
 doesn't have this layer: QGIS 4 plugins use the new names.
 
-## 6. Packing
+## 7. Packing
 
 `collect.py` starts from QGIS and follows every library's dependencies. Android ignores versioned names, so
 they are renamed and every reference is updated:
@@ -280,7 +332,57 @@ Google Play requires.
 QGIS 3 draws maps as if every monitor had 72 dots per inch, unless told to look. On a tablet that makes labels tiny
 and the scale wrong, so `collect.py` turns on its own option for it, *Respect screen DPI*. QGIS 4 does that by itself.
 
-## 7. What differs from desktop QGIS
+## 8. Stress tests
+
+`tests/stress` tries to break the app: on an emulator, or on a tablet with nothing important in it. Each stage runs inside the
+real app and notes every test before it starts, so a crash is found even when nothing is left to report it. The driver then
+starts the app again and goes on with the next test.
+
+| Stage | What it does |
+|---|---|
+| `upstream` | QGIS's own tests of the Processing tools, compared with the answers in QGIS's source |
+| `ui` | Presses every menu and toolbar entry with each kind of layer, opens every tool and turns every page of the settings. A window larger than the screen or a button outside it is a failure |
+| `fuzz` | Opens files that were cut off, emptied or changed at random: vector, raster, mesh, point cloud, tiles, projects, styles |
+| `heavy` | A million points, a raster of 400 megapixels, 400 layers, an A0 sheet at 1200 dpi, 60,000 undo steps, files deleted while they are open; and the same thing many times, to see if memory grows |
+| `full` | A full storage while projects, edits, tool results and pictures are being saved |
+| `net` | Online layers from servers that answer with rubbish, half an answer, an error, too slowly or never |
+| `life.sh` | What Android does to an app: rotation, home, screen off, dark theme, font size, screen zoom, low memory, no network, and thousands of random taps |
+| `session.sh` | Unsaved work of every kind, then Android stops the app. Afterwards each value is compared |
+
+```bash
+cd tests/stress
+adb push . "/sdcard/Documents/stress/stress"                   # and QGIS's tests/testdata beside it
+TAP="1400 1374" ./run.sh emulator-5580 $APP setup /sdcard/Documents/stress     # once: types one line into the Python console
+./run.sh emulator-5580 $APP ui /sdcard/Documents/stress
+./life.sh emulator-5580 $APP
+```
+
+RESULTS
+
+What it found, and what was done about it:
+
+| Found | Now |
+|---|---|
+| Damaged mesh and point cloud files ended the app | They are refused with a message (patches 0020, 0021) |
+| Interpolation gave values like 1e18 where the desktop reports an error; some results differed in the last digits | Same rounding as on a desktop: `-ffp-contract=off`, patch 0019 |
+| Work was lost when Android stopped the app | [Kept and offered again](#5-unsaved-work) |
+| A plugin was switched off when Android stopped the app during its start | Only after two such starts in a row (patch 0023) |
+| A poster too large for the memory ended the app | A message asks for a lower resolution (patch 0025) |
+| Meshes and rasters with one single value, and the first tap of the measuring tool in degrees, ended the app, on ARM processors only | A normal number of decimals (patch 0028) |
+| The sign-in page of a hotel network, in place of an ArcGIS map, ended the app | An error message (patch 0029) |
+| A damaged netCDF file of 4 KB took 4 GB of memory | Refused at once (`deps/ports/netcdf-c/damaged-header.patch`) |
+| Saving a project on a full storage lost the old project too | The old one stays until the new one is complete and on the storage (patches 0026, 0030) |
+| Saving edits on a full storage took minutes and could store features twice | It stops at the first failure (patch 0027), and what was reported as not saved doesn't come back later (`deps/ports/sqlite3/failed-commit-stays-failed.patch`) |
+| Nothing said that the storage was full, and Android loses what is written then | A warning above the map below 100 MB, and a clear message when the app starts without any room |
+| A database server that never answers held the app | It gives up after 20 seconds; web servers that stop answering, after 30 |
+| Leaving during the set-up, or opening the app from the recent apps after an update, left it half unpacked or with old files | One set-up at a time, and always before the program starts (`Factory.java`) |
+| Messages above the map were cut off after one line | Up to four lines |
+| No way out of a second map window or the Model Designer | *Back* and a **Close** button |
+| Half of the program stayed light when Android turned dark | All of it follows |
+| A part of the screen stayed empty after a change of the screen zoom | `QtDensity.java` |
+| The line being typed could be behind the keyboard | The program moves up |
+
+## 9. What differs from desktop QGIS
 
 | Feature | Why |
 |---|---|

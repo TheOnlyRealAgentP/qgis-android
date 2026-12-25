@@ -1,0 +1,17 @@
+--- a/sqlite3.c
++++ b/sqlite3.c
+@@ -69183,6 +69183,14 @@
+     if( bSync ){
+       assert( rc==SQLITE_OK );
+       rc = sqlite3OsSync(w.pFd, WAL_SYNC_FLAGS(sync_flags));
++      if( rc!=SQLITE_OK ){
++        /* The caller hears that nothing was committed, so the frame with the
++        ** commit mark has to go. Otherwise the transaction comes back when the
++        ** database is closed now and opened again. This happens on Android,
++        ** where a full storage is only reported by the sync. */
++        sqlite3OsTruncate(pWal->pWalFd,
++                          walFrameOffset(pWal->hdr.mxFrame+1, szPage));
++      }
+     }
+   }
+ 

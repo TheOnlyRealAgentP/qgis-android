@@ -1,0 +1,13 @@
+--- a/src/core/providers/ogr/qgsogrprovider.cpp
++++ b/src/core/providers/ogr/qgsogrprovider.cpp
+@@ -2624,6 +2624,10 @@
+   if ( mOgrLayer->CommitTransaction() != OGRERR_NONE )
+   {
+     pushError( tr( "OGR error committing transaction: %1" ).arg( CPLGetLastErrorMsg() ) );
++    // SQLite has taken everything back, but GDAL goes on counting the features that are gone. Taking back an empty transaction
++    // makes it count again.
++    if ( mOgrLayer->StartTransaction() == OGRERR_NONE )
++      mOgrLayer->RollbackTransaction();
+     return false;
+   }
+   return true;

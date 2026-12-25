@@ -1,0 +1,36 @@
+--- a/src/app/elevation/qgselevationprofiletoolmeasure.cpp
++++ b/src/app/elevation/qgselevationprofiletoolmeasure.cpp
+@@ -96,7 +96,7 @@
+   }
+ 
+   int decimals = settings.value( QStringLiteral( "qgis/measure/decimalplaces" ), 3 ).toInt();
+-  if ( distanceUnit == Qgis::DistanceUnit::Degrees && distance < 1 )
++  if ( distanceUnit == Qgis::DistanceUnit::Degrees && distance < 1 && distance > 0 )
+   {
+     // special handling for degrees - because we can't use smaller units (eg m->mm), we need to make sure there's
+     // enough decimal places to show a usable measurement value
+--- a/src/app/qgsmeasuredialog.cpp
++++ b/src/app/qgsmeasuredialog.cpp
+@@ -442,7 +442,7 @@
+     distance = convertLength( distance, mDistanceUnits );
+ 
+   int decimals = mDecimalPlaces;
+-  if ( mDistanceUnits == Qgis::DistanceUnit::Degrees && distance < 1 )
++  if ( mDistanceUnits == Qgis::DistanceUnit::Degrees && distance < 1 && distance > 0 )
+   {
+     // special handling for degrees - because we can't use smaller units (eg m->mm), we need to make sure there's
+     // enough decimal places to show a usable measurement value
+--- a/src/core/raster/qgscolorrampshader.cpp
++++ b/src/core/raster/qgscolorrampshader.cpp
+@@ -356,7 +356,10 @@
+ 
+   // calculate a reasonable number of decimals to display
+   const double maxabs = std::log10( std::max( std::fabs( max ), std::fabs( min ) ) );
+-  const int nDecimals = std::round( std::max( 3.0 + maxabs - std::log10( max - min ), maxabs <= 15.0 ? maxabs + 0.49 : 0.0 ) );
++  // All values equal: no number of decimals tells them apart, the logarithm is infinite. As an integer that is a large negative
++  // number on Intel processors, which means "the default", but two billion on ARM.
++  const double decimals = std::round( std::max( 3.0 + maxabs - std::log10( max - min ), maxabs <= 15.0 ? maxabs + 0.49 : 0.0 ) );
++  const int nDecimals = std::isfinite( decimals ) ? static_cast<int>( decimals ) : 6;
+ 
+   QList<QgsColorRampShader::ColorRampItem> colorRampItems;
+   for ( ; value_it != entryValues.constEnd(); ++value_it, ++color_it )

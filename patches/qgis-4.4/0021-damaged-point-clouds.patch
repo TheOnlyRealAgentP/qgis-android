@@ -1,0 +1,439 @@
+--- a/external/lazperf/lazperf/decoder.hpp
++++ b/external/lazperf/lazperf/decoder.hpp
+@@ -148,6 +148,8 @@
+             (instream.getByte() << 16) |
+             (instream.getByte() << 8) |
+             instream.getByte();
++        if (value == 0xFFFFFFFFu)    // never written by an encoder, and one step past the end of the tables
++            --value;
+     }
+ 
+     template<typename TEntropyModel>
+--- a/external/lazperf/lazperf/readers.cpp
++++ b/external/lazperf/lazperf/readers.cpp
+@@ -94,6 +94,16 @@
+ 
+ // reader::basic_file
+ 
++// How much of the file is left: sizes that come from a damaged file can be anything.
++static uint64_t bytesLeft(std::istream& in)
++{
++    const std::streamoff here = in.tellg();
++    in.seekg(0, std::ios::end);
++    const std::streamoff end = in.tellg();
++    in.seekg(here);
++    return here < 0 || end < here ? 0 : uint64_t(end - here);
++}
++
+ bool basic_file::Private::open(std::istream& in)
+ {
+     f = &in;
+@@ -127,6 +137,8 @@
+                 current_chunk = chunks.data();
+             else
+                 current_chunk++;
++            if (!pdecompressor || size_t(current_chunk - chunks.data()) >= chunks.size())
++                throw error("Read past the last chunk.");
+             chunk_point_num = 0;
+         }
+ 
+@@ -247,6 +259,8 @@
+     // Extract EB VLR
+     else if (user_id == "LASF_Spec" && record_id == 4)
+     {
++        if (data_length > bytesLeft(*f))
++            throw error("Extra bytes record is longer than the file.");
+         eb.read(*f, data_length);
+         return true;
+     }
+@@ -264,6 +278,8 @@
+         {
+             auto position = f->tellg();
+             f->seekg(rec.byte_offset);
++            if (rec.data_length > bytesLeft(*f))
++                throw error("Variable length record is longer than the file.");
+             data.resize(rec.data_length);
+             f->read(data.data(), rec.data_length);
+             f->seekg(position);
+@@ -305,6 +321,8 @@
+ 
+     if (chunk_table_header.version != 0)
+         throw error("Bad chunk table. Invalid version.");
++    if (chunk_table_header.chunk_count > uint64_t(chunkoffset))    // (each takes room before the table)
++        throw error("Bad chunk table. Too many chunks.");
+ 
+     // Allocate enough room for the chunk table plus one because of the crazy way that
+     // the chunk table is written. Once it is fixed up, we resize back to the correct size.
+@@ -448,22 +466,29 @@
+ {
+     las_decompressor::ptr pdecompressor;
+     const unsigned char *buf;
++    size_t left;
+ 
+     void getBytes(unsigned char *b, int len)
+     {
++        if (len < 0 || size_t(len) > left)
++            throw error("Read past the end of the chunk.");
++        left -= len;
+         while (len--)
+             *b++ = *buf++;
+     }
+ };
+ 
+-chunk_decompressor::chunk_decompressor(int format, int ebCount, const char *srcbuf) :
++chunk_decompressor::chunk_decompressor(int format, int ebCount, const char *srcbuf, size_t srcsize) :
+     p_(new Private)
+ {
+     using namespace std::placeholders;
+ 
+     p_->buf = reinterpret_cast<const unsigned char *>(srcbuf);
++    p_->left = srcsize;
+     InputCb cb = std::bind(&Private::getBytes, p_.get(), _1, _2);
+     p_->pdecompressor = build_las_decompressor(cb, format, ebCount);
++    if (!p_->pdecompressor)
++        throw error("Unsupported point format.");
+ }
+ 
+ chunk_decompressor::~chunk_decompressor()
+--- a/external/lazperf/lazperf/readers.hpp
++++ b/external/lazperf/lazperf/readers.hpp
+@@ -94,7 +94,8 @@
+ {
+     struct Private;
+ public:
+-    LAZPERF_EXPORT chunk_decompressor(int format, int ebCount, const char *srcbuf);
++    // srcsize: reading past the end of the chunk throws lazperf::error
++    LAZPERF_EXPORT chunk_decompressor(int format, int ebCount, const char *srcbuf, size_t srcsize = size_t(-1));
+     LAZPERF_EXPORT ~chunk_decompressor();
+     LAZPERF_EXPORT void decompress(char *outbuf);
+ 
+--- a/external/lazperf/lazperf/streams.hpp
++++ b/external/lazperf/lazperf/streams.hpp
+@@ -101,9 +101,10 @@
+         return std::bind(&MemoryStream::putBytes, this, _1, _2);
+     }
+ 
++    // (a damaged stream can ask for more than there is)
+     unsigned char getByte()
+     {
+-        return buf[idx++];
++        return idx < buf.size() ? buf[idx++] : 0;
+     }
+ 
+     void getBytes(unsigned char *b, int len)
+@@ -128,8 +129,16 @@
+     template <typename TSrc>
+     void copy(TSrc& in, size_t bytes)
+     {
+-        buf.resize(bytes);
+-        in.getBytes(buf.data(), bytes);
++        // In steps: 'bytes' comes from the file, and a source that ends earlier throws before the memory is gone.
++        const size_t step = 1 << 20;
++        buf.clear();
++        for (size_t done = 0; done < bytes; )
++        {
++            const size_t now = bytes - done < step ? bytes - done : step;
++            buf.resize(done + now);
++            in.getBytes(buf.data() + done, now);
++            done += now;
++        }
+     }
+ 
+     const uint8_t *data() const
+--- a/src/core/pointcloud/qgscopcpointcloudindex.cpp
++++ b/src/core/pointcloud/qgscopcpointcloudindex.cpp
+@@ -18,6 +18,8 @@
+ #include "qgscopcpointcloudindex.h"
+ 
+ #include <algorithm>
++#include <cmath>
++#include <limits>
+ #include <fstream>
+ #include <memory>
+ 
+@@ -95,12 +97,18 @@
+ bool QgsCopcPointCloudIndex::loadSchema( QgsLazInfo &lazInfo )
+ {
+   QByteArray copcInfoVlrData = lazInfo.vlrData( u"copc"_s, 1 );
+-  if ( copcInfoVlrData.isEmpty() )
++  if ( copcInfoVlrData.size() < static_cast<int>( mCopcInfoVlr.size() ) )
+   {
+     mError = QObject::tr( "Invalid COPC file" );
+     return false;
+   }
+   mCopcInfoVlr.fill( copcInfoVlrData.data(), copcInfoVlrData.size() );
++  if ( !std::isfinite( mCopcInfoVlr.center_x ) || !std::isfinite( mCopcInfoVlr.center_y ) || !std::isfinite( mCopcInfoVlr.center_z ) || !std::isfinite( mCopcInfoVlr.halfsize )
++       || !( mCopcInfoVlr.halfsize > 0 ) || !( mCopcInfoVlr.spacing > 0 ) || !std::isfinite( mCopcInfoVlr.spacing ) )
++  {
++    mError = QObject::tr( "Invalid COPC file" );
++    return false;
++  }
+ 
+   mScale = lazInfo.scale();
+   mOffset = lazInfo.offset();
+@@ -226,6 +234,8 @@
+ 
+   if ( mAccessType == Qgis::PointCloudAccessType::Local )
+   {
++    if ( blockSize <= 0 )
++      return {};
+     // Open a new file descriptor so we can read multiple blocks concurrently
+     QByteArray rawBlockData( blockSize, Qt::Initialization::Uninitialized );
+     std::ifstream file( QgsLazDecoder::toNativePath( mUri ), std::ios::binary );
+@@ -344,6 +354,8 @@
+   QgsPointCloudNodeId foundRoot = n;
+   while ( !mHierarchy.contains( foundRoot ) )
+   {
++    if ( foundRoot.d() < 0 )
++      return false; // the root itself is missing (a damaged file): there is nothing further up
+     ancestors.push_front( foundRoot );
+     foundRoot = foundRoot.parentNode();
+   }
+@@ -367,13 +379,14 @@
+ 
+ void QgsCopcPointCloudIndex::fetchHierarchyPage( uint64_t offset, uint64_t byteSize ) const
+ {
+-  Q_ASSERT( byteSize > 0 );
++  if ( byteSize == 0 )
++    return;
+ 
+   QByteArray data = readRange( offset, byteSize );
+   if ( data.isEmpty() )
+     return;
+ 
+-  populateHierarchy( data.constData(), byteSize );
++  populateHierarchy( data.constData(), std::min<uint64_t>( byteSize, data.size() ) );
+ }
+ 
+ void QgsCopcPointCloudIndex::populateHierarchy( const char *hierarchyPageData, uint64_t byteSize ) const
+@@ -396,9 +409,14 @@
+ 
+   QMutexLocker locker( &mHierarchyMutex );
+ 
+-  for ( uint64_t i = 0; i < byteSize; i += sizeof( CopcEntry ) )
++  const uint64_t totalPoints = mLazInfo ? mLazInfo->pointCount() : 0;
++  for ( uint64_t i = 0; i + sizeof( CopcEntry ) <= byteSize; i += sizeof( CopcEntry ) )
+   {
+     const CopcEntry *entry = reinterpret_cast<const CopcEntry *>( hierarchyPageData + i );
++    // entries of a damaged file: a node that cannot exist, or more points than the whole file has
++    if ( entry->key.level < 0 || entry->key.level > 30 || entry->key.x < 0 || entry->key.y < 0 || entry->key.z < 0 || entry->byteSize < 0 || entry->pointCount < -1
++         || ( totalPoints > 0 && entry->pointCount > 0 && static_cast<uint64_t>( entry->pointCount ) > totalPoints ) )
++      continue;
+     const QgsPointCloudNodeId nodeId( entry->key.level, entry->key.x, entry->key.y, entry->key.z );
+     mHierarchy[nodeId] = entry->pointCount;
+     mHierarchyNodePos.insert( nodeId, QPair<uint64_t, int32_t>( entry->offset, entry->byteSize ) );
+@@ -446,6 +464,16 @@
+   {
+     QMutexLocker locker( &mFileMutex );
+ 
++    // the numbers come from the file: ask only for what it has
++    mCopcFile.clear();
++    mCopcFile.seekg( 0, std::ios::end );
++    const std::streamoff end = mCopcFile.tellg();
++    if ( end < 0 || offset > static_cast<uint64_t>( end ) || length > static_cast<uint64_t>( end ) - offset )
++    {
++      QgsDebugError( u"Read past end of file (path %1 offset %2 length %3)"_s.arg( mUri ).arg( offset ).arg( length ) );
++      return {};
++    }
++
+     QByteArray buffer( length, Qt::Initialization::Uninitialized );
+     mCopcFile.seekg( offset );
+     mCopcFile.read( buffer.data(), length );
+@@ -498,6 +526,8 @@
+     lazperf::evlr_header header;
+ 
+     QByteArray buffer = readRange( offset, 60 );
++    if ( buffer.size() < 60 )
++      break;
+     header.fill( buffer.data(), buffer.size() );
+ 
+     if ( header.user_id == "qgis" && header.record_id == 0 )
+@@ -506,6 +536,8 @@
+       break;
+     }
+ 
++    if ( header.data_length > static_cast<uint64_t>( std::numeric_limits<int64_t>::max() ) )
++      break;
+     offset += 60 + header.data_length;
+   }
+ 
+--- a/src/core/pointcloud/qgseptdecoder.cpp
++++ b/src/core/pointcloud/qgseptdecoder.cpp
+@@ -44,6 +44,8 @@
+ {
+   const std::size_t pointRecordSize = attributes.pointRecordSize();
+   const std::size_t requestedPointRecordSize = requestedAttributes.pointRecordSize();
++  if ( pointRecordSize == 0 )
++    return nullptr;
+   const int count = dataUncompressed.size() / pointRecordSize;
+   QByteArray data;
+   data.resize( requestedPointRecordSize * count );
+--- a/src/core/pointcloud/qgseptpointcloudindex.cpp
++++ b/src/core/pointcloud/qgseptpointcloudindex.cpp
+@@ -206,6 +206,8 @@
+     return false;
+ 
+   mSpan = result.value( "span"_L1 ).toInt();
++  if ( mSpan <= 0 )
++    return false;
+   mPointCount = result.value( "points"_L1 ).toDouble();
+ 
+   // WKT
+--- a/src/core/pointcloud/qgslazdecoder.cpp
++++ b/src/core/pointcloud/qgslazdecoder.cpp
+@@ -547,11 +547,17 @@
+       return nullptr;
+     }
+ 
++    if ( f.header().ebCount() < 0 )
++    {
++      QgsDebugError( u"The header of the file is damaged"_s );
++      return nullptr;
++    }
++
+     const size_t count = f.header().point_count;
+     const QgsVector3D scale( f.header().scale.x, f.header().scale.y, f.header().scale.z );
+     const QgsVector3D offset( f.header().offset.x, f.header().offset.y, f.header().offset.z );
+ 
+-    QByteArray bufArray( f.header().point_record_length, 0 );
++    QByteArray bufArray( f.header().point_record_length + sizeof( double ), 0 );
+     char *buf = bufArray.data();
+ 
+     const size_t requestedPointRecordSize = requestedAttributes.pointRecordSize();
+@@ -652,7 +658,12 @@
+ std::unique_ptr<QgsPointCloudBlock> QgsLazDecoder::decompressCopc(
+   const QByteArray &data, QgsLazInfo &lazInfo, int32_t pointCount, const QgsPointCloudAttributeCollection &requestedAttributes, QgsPointCloudExpression &filterExpression, QgsRectangle &filterRect
+ )
++// lazperf throws when the data of a node is damaged
++try
+ {
++  if ( pointCount < 0 )
++    return nullptr;
++
+   // COPC only supports point formats 6, 7 and 8
+   int lasPointFormat = lazInfo.pointFormat();
+   if ( lasPointFormat != 6 && lasPointFormat != 7 && lasPointFormat != 8 )
+@@ -661,9 +672,9 @@
+     return nullptr;
+   }
+ 
+-  std::unique_ptr<char[]> decodedData( new char[lazInfo.pointRecordLength()] );
++  std::unique_ptr<char[]> decodedData( new char[lazInfo.pointRecordLength() + sizeof( double )] );
+ 
+-  lazperf::reader::chunk_decompressor decompressor( lasPointFormat, lazInfo.extrabytesCount(), data.data() );
++  lazperf::reader::chunk_decompressor decompressor( lasPointFormat, lazInfo.extrabytesCount(), data.data(), data.size() );
+ 
+   const size_t requestedPointRecordSize = requestedAttributes.pointRecordSize();
+   QByteArray blockData;
+@@ -731,6 +742,11 @@
+   block->setPointCount( pointCount - skippedPoints );
+   return block;
+ }
++catch ( const std::exception &e )
++{
++  QgsDebugError( u"Error decompressing COPC node: %1"_s.arg( QString::fromLatin1( e.what() ) ) );
++  return nullptr;
++}
+ 
+ #if defined( _MSC_VER )
+ std::wstring QgsLazDecoder::toNativePath( const QString &filename )
+--- a/src/core/pointcloud/qgslazinfo.cpp
++++ b/src/core/pointcloud/qgslazinfo.cpp
+@@ -22,6 +22,9 @@
+ #include "qgslogger.h"
+ #include "qgssetrequestinitiator_p.h"
+ 
++#include <algorithm>
++#include <cmath>
++
+ #include <QString>
+ 
+ using namespace Qt::StringLiterals;
+@@ -45,7 +48,7 @@
+ void QgsLazInfo::parseRawHeader( char *data, uint64_t length )
+ {
+   mIsValid = true;
+-  if ( std::string( data, 4 ) != "LASF" )
++  if ( length < 227 || std::string( data, 4 ) != "LASF" )
+   {
+     mError = u"Supplied header is not from a LAZ file"_s;
+     mIsValid = false;
+@@ -53,6 +56,14 @@
+   }
+   std::istringstream file( std::string( data, length ) );
+   lazperf::header14 header = lazperf::header14::create( file );
++  // a damaged header: these numbers are used as sizes and as divisors later
++  const auto usable = []( double v ) { return std::isfinite( v ) && v != 0; };
++  if ( header.ebCount() < 0 || !usable( header.scale.x ) || !usable( header.scale.y ) || !usable( header.scale.z ) )
++  {
++    mError = u"The header of the file is damaged"_s;
++    mIsValid = false;
++    return;
++  }
+   parseHeader( header );
+ }
+ 
+@@ -61,7 +72,7 @@
+   if ( !mIsValid )
+     return;
+   uint64_t currentOffset = 0;
+-  for ( uint64_t i = 0; i < ( uint64_t ) mVlrCount && currentOffset < length; ++i )
++  for ( uint64_t i = 0; i < ( uint64_t ) mVlrCount && currentOffset + 54 <= length; ++i )
+   {
+     lazperf::vlr_header vlrHeader;
+     vlrHeader.fill( data + currentOffset, 54 );
+@@ -69,7 +80,8 @@
+     LazVlr vlr;
+     vlr.userId = QString::fromStdString( vlrHeader.user_id );
+     vlr.recordId = vlrHeader.record_id;
+-    vlr.data = QByteArray( data + currentOffset + 54, vlrHeader.data_length );
++    // (the last record of a file that was cut off can be shorter than it says)
++    vlr.data = QByteArray( data + currentOffset + 54, static_cast<qsizetype>( std::min<uint64_t>( vlrHeader.data_length, length - currentOffset - 54 ) ) );
+     mVlrVector.push_back( vlr );
+     currentOffset += 54 + vlrHeader.data_length;
+   }
+@@ -273,6 +285,8 @@
+         break;
+     }
+     int accOffset = ( extrabyteAttributes.empty() ? pointRecordLength : extrabyteAttributes.back().offset ) - ebAtrr.size;
++    if ( accOffset < 0 )
++      break; // more extra bytes than a point record has room for
+     ebAtrr.offset = accOffset;
+     extrabyteAttributes.push_back( ebAtrr );
+   }
+@@ -283,12 +297,24 @@
+ {
+   QgsLazInfo lazInfo;
+ 
+-  char headerRawData[375];
++  char headerRawData[375] = {};
+   file.seekg( 0 );
+   file.read( headerRawData, 375 );
++  file.clear(); // files of LAS 1.2 can be shorter than the header of LAS 1.4
+   lazInfo.parseRawHeader( headerRawData, 375 );
+ 
+-  int vlrDataSize = lazInfo.firstPointRecordOffset() - lazInfo.firstVariableLengthRecord();
++  if ( !lazInfo.mIsValid )
++    return lazInfo;
++
++  file.seekg( 0, std::ios::end );
++  const int64_t fileSize = file.tellg();
++  const int64_t vlrDataSize = static_cast<int64_t>( lazInfo.firstPointRecordOffset() ) - lazInfo.firstVariableLengthRecord();
++  if ( vlrDataSize < 0 || lazInfo.firstPointRecordOffset() > fileSize )
++  {
++    lazInfo.mError = u"The header of the file is damaged"_s;
++    lazInfo.mIsValid = false;
++    return lazInfo;
++  }
+   std::unique_ptr<char[]> vlrEntriesRawData( new char[vlrDataSize] );
+   file.seekg( lazInfo.firstVariableLengthRecord() );
+   file.read( vlrEntriesRawData.get(), vlrDataSize );
+@@ -331,6 +357,8 @@
+     QByteArray lazHeaderData = reply.content();
+ 
+     lazInfo.parseRawHeader( lazHeaderData.data(), lazHeaderData.size() );
++    if ( !lazInfo.mIsValid )
++      return lazInfo;
+ 
+     // If request was redirected, let's update our url for all next calls
+     const QUrl requestedUrl = reply.request().url();

@@ -7,5 +7,9 @@
     <string name="not_now">Not now</string>
     <string name="privacy">Privacy policy</string>
     <string name="privacy_url" translatable="false">https://harrisonpstewart.com/qtabgis/privacy.html</string>
-    <string name="failed">Set-up didn\'t finish: %1$s\n\nCheck that there is enough free space, then open the app again.</string>
+    <string name="full">There isn\'t enough free space. The maps, projections and tools that come with this app need about 600 MB. Free up some space, then try again.</string>
+    <string name="full_start">This device\'s storage is full, so nothing could be saved. Free up some space, then try again.</string>
+    <string name="make_room">Free up space</string>
+    <string name="failed">Set-up didn\'t finish: %1$s</string>
+    <string name="again">Try again</string>
 </resources>

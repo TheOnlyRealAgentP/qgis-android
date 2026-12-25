@@ -1,0 +1,102 @@
+--- a/src/app/CMakeLists.txt
++++ b/src/app/CMakeLists.txt
+@@ -8,6 +8,7 @@
+   ${CMAKE_SOURCE_DIR}/external/nmea/time.c
+ 
+   qgisapp.cpp
++  qgssessionkeeper.cpp
+   qgisappinterface.cpp
+   qgisappstylesheet.cpp
+   qgsabout.cpp
+--- a/src/app/qgisapp.cpp
++++ b/src/app/qgisapp.cpp
+@@ -94,6 +94,7 @@
+ #include "qgssettingsentryimpl.h"
+ #include "qgssettingstree.h"
+ #include "qgssettingsregistrygui.h"
++#include "qgssessionkeeper.h"
+ #include "qgstouchmode.h"
+ #include "qgsnetworkaccessmanager.h"
+ #include "qgsapplication.h"
+@@ -1794,6 +1795,9 @@
+   qApp->processEvents();
+   startProfile( tr( "Restore window state" ) );
+   addToolBar( QgsTouchMode::instance()->createToolBar( this ), Qt::RightToolBarArea );
++#ifdef Q_OS_ANDROID
++  new QgsSessionKeeper( this ); // unsaved work outlives being stopped in the background
++#endif
+   restoreWindowState();
+   endProfile();
+ 
+--- a/src/app/qgisapp.h
++++ b/src/app/qgisapp.h
+@@ -2983,6 +2983,7 @@
+     QPointer< QgsToolButtonAction > mProjectTemplateToolbarAction;
+ 
+     friend class QgsCanvasRefreshBlocker;
++    friend class QgsSessionKeeper;
+     friend class QgsMapToolsDigitizingTechniqueManager;
+     friend class QgsWelcomeScreenController;
+ 
+--- a/src/core/project/qgsproject.cpp
++++ b/src/core/project/qgsproject.cpp
+@@ -3253,6 +3253,21 @@
+   return write();
+ }
+ 
++bool QgsProject::writeCopy( const QString &filename )
++{
++  QGIS_PROTECT_QOBJECT_THREAD_ACCESS
++
++  const bool dirty = mDirty;
++  const Qgis::FilePathType paths = filePathStorage();
++  mWritingCopy = true;
++  setFilePathStorage( Qgis::FilePathType::Absolute );
++  const bool ok = zip( filename );
++  setFilePathStorage( paths );
++  mWritingCopy = false;
++  setDirty( dirty );
++  return ok;
++}
++
+ bool QgsProject::write()
+ {
+   QGIS_PROTECT_QOBJECT_THREAD_ACCESS
+@@ -3711,9 +3726,11 @@
+     return false;
+   }
+ 
+-  setDirty( false ); // reset to pristine state
+-
+-  emit projectSaved();
++  if ( !mWritingCopy )
++  {
++    setDirty( false ); // reset to pristine state
++    emit projectSaved();
++  }
+   return true;
+ }
+ 
+--- a/src/core/project/qgsproject.h
++++ b/src/core/project/qgsproject.h
+@@ -561,6 +561,12 @@
+     bool write();
+ 
+     /**
++     * Writes a copy of the project as it is now to a .qgz file. The project itself keeps its file name, and it stays
++     * modified if it was. The copy has absolute paths, so it can be read from any folder.
++     */
++    bool writeCopy( const QString &filename ) SIP_SKIP;
++
++    /**
+      * Write a boolean \a value to the project file.
+      *
+      * Keys are '/'-delimited entries, implying
+@@ -2616,6 +2622,7 @@
+     QgsCoordinateReferenceSystem mCrs3D;
+ 
+     bool mDirty = false; // project has been modified since it has been read or saved
++    bool mWritingCopy = false;
+     int mDirtyBlockCount = 0;
+ 
+     QgsPropertyCollection mDataDefinedServerProperties;

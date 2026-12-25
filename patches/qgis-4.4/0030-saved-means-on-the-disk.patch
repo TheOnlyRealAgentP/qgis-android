@@ -1,0 +1,50 @@
+--- a/src/core/project/qgsproject.cpp
++++ b/src/core/project/qgsproject.cpp
+@@ -110,6 +110,11 @@
+ #include <sys/utime.h>
+ #else
+ #include <utime.h>
++
++#ifdef Q_OS_UNIX
++#include <cerrno>
++#include <unistd.h>
++#endif
+ #endif
+ 
+ // canonical project instance
+@@ -3710,6 +3715,10 @@
+       ok &= newFile.write( ba ) == ba.size();
+     }
+ 
++    // Android reports a full storage only when the data is asked to be on it, writing itself never fails there
++#ifdef Q_OS_UNIX
++    ok = ok && newFile.flush() && ( ::fsync( newFile.handle() ) == 0 || errno == EINVAL || errno == ENOTSUP );
++#endif
+     ok = ok && newFile.commit();
+   }
+ 
+--- a/src/core/qgsarchive.cpp
++++ b/src/core/qgsarchive.cpp
+@@ -36,6 +36,11 @@
+ #include <QUuid>
+ #include <memory>
+ 
++#ifdef Q_OS_UNIX
++#include <cerrno>
++#include <unistd.h>
++#endif
++
+ QgsArchive::QgsArchive()
+   : mDir( new QTemporaryDir() )
+ {}
+@@ -91,6 +96,10 @@
+     const QByteArray block = zipped.read( 1024 * 1024 );
+     ok = !block.isEmpty() && target.write( block ) == block.size();
+   }
++  // Android reports a full storage only when the data is asked to be on it, writing itself never fails there
++#ifdef Q_OS_UNIX
++  ok = ok && target.flush() && ( ::fsync( target.handle() ) == 0 || errno == EINVAL || errno == ENOTSUP );
++#endif
+   ok = ok && target.commit();
+   zipped.close();
+   QFile::remove( tempPath );

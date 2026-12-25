@@ -1,0 +1,110 @@
+--- a/libsrc/v1hpg.c
++++ b/libsrc/v1hpg.c
+@@ -129,6 +129,21 @@
+     return fault_v1hs(gsp, nextread);
+ }
+ 
++/*
++ * Does the rest of the file hold 'n' things of at least 'size' bytes?
++ * A damaged file can claim billions of them; nobody has the memory for that.
++ */
++static int
++left_v1hs(v1hs *gsp, size_t n, size_t size)
++{
++	off_t filesize = 0;
++	const off_t at = gsp->offset + ((char *)gsp->pos - (char *)gsp->base);
++	const int status = ncio_filesize(gsp->nciop, &filesize);
++	if(status != NC_NOERR)
++		return status;
++	return at > filesize || n > (size_t)(filesize - at) / size ? NC_ENOTNC : NC_NOERR;
++}
++
+ /* End v1hs */
+ 
+ /* Write a size_t to the header */
+@@ -316,6 +331,10 @@
+ 	if(status != NC_NOERR)
+ 		return status;
+ 
++	status = left_v1hs(gsp, nchars, X_SIZEOF_CHAR);
++	if(status != NC_NOERR)
++		return status;
++
+ 	ncstrp = new_NC_string(nchars, NULL);
+ 	if(ncstrp == NULL)
+ 	{
+@@ -541,6 +560,13 @@
+ 	if(type != NC_DIMENSION)
+ 		return EINVAL;
+ 
++	status = left_v1hs(gsp, ncap->nelems, 2 * X_SIZEOF_INT);
++    if(status != NC_NOERR)
++	{
++		ncap->nelems = 0;
++		return status;
++	}
++
+ 	ncap->value = (NC_dim **) calloc(1,ncap->nelems * sizeof(NC_dim *));
+ 	if(ncap->value == NULL)
+ 		return NC_ENOMEM;
+@@ -762,6 +788,10 @@
+     if(status != NC_NOERR)
+ 		goto unwind_name;
+ 
++	status = left_v1hs(gsp, nelems, X_SIZEOF_CHAR);
++    if(status != NC_NOERR)
++		goto unwind_name;
++
+ 	attrp = new_x_NC_attr(strp, type, nelems);
+ 	if(attrp == NULL)
+ 	{
+@@ -889,6 +919,13 @@
+ 	if(type != NC_ATTRIBUTE)
+ 		return EINVAL;
+ 
++	status = left_v1hs(gsp, ncap->nelems, 3 * X_SIZEOF_INT);
++    if(status != NC_NOERR)
++	{
++		ncap->nelems = 0;
++		return status;
++	}
++
+ 	ncap->value = (NC_attr **) malloc(ncap->nelems * sizeof(NC_attr *));
+ 	if(ncap->value == NULL)
+ 		return NC_ENOMEM;
+@@ -1030,6 +1067,10 @@
+     if(status != NC_NOERR)
+ 		goto unwind_name;
+ 
++	status = left_v1hs(gsp, ndims, X_SIZEOF_INT);
++    if(status != NC_NOERR)
++		goto unwind_name;
++
+ 	varp = new_x_NC_var(strp, ndims);
+ 	if(varp == NULL)
+ 	{
+@@ -1193,6 +1234,13 @@
+ 	if(type != NC_VARIABLE)
+ 		return EINVAL;
+ 
++	status = left_v1hs(gsp, ncap->nelems, 7 * X_SIZEOF_INT);
++    if(status != NC_NOERR)
++	{
++		ncap->nelems = 0;
++		return status;
++	}
++
+ 	ncap->value = (NC_var **) calloc(1,ncap->nelems * sizeof(NC_var *));
+ 	if(ncap->value == NULL)
+ 		return NC_ENOMEM;
+--- a/libsrc/var.c
++++ b/libsrc/var.c
+@@ -525,6 +525,8 @@
+     for(ii = IS_RECVAR(varp) ? 1 : 0; ii < varp->ndims; ii++) {
+       if(!varp->shape)
+         return 0; /* Shape is undefined/NULL. */
++      if (prod <= 0)
++        return 0;		/* only in a damaged file; dividing by it ends the program on Intel processors */
+       if ((long long)varp->shape[ii] > vlen_max / prod) {
+         return 0;		/* size in bytes won't fit in a 32-bit int */
+       }

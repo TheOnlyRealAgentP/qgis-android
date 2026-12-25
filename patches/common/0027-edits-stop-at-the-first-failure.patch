@@ -1,0 +1,44 @@
+--- a/src/core/providers/ogr/qgsogrprovider.cpp
++++ b/src/core/providers/ogr/qgsogrprovider.cpp
+@@ -2243,6 +2243,11 @@
+   bool returnvalue = true;
+   for ( QgsFeatureList::iterator it = flist.begin(); it != flist.end(); ++it )
+   {
++    // One failure takes all of it back below. Going on would only repeat the message, and once a full disk has made SQLite end
++    // the transaction by itself, the rest would be saved one by one, and a second time when it is tried again.
++    if ( inTransaction && !returnvalue )
++      break;
++
+     if ( !addFeaturePrivate( *it, flags, incrementalFeatureId ) )
+     {
+       returnvalue = false;
+@@ -2903,6 +2908,9 @@
+ 
+   for ( ; it != attr_map.end(); ++it )
+   {
++    if ( inTransaction && !returnValue ) // all of it is taken back below
++      break;
++
+     QgsFeatureId fid = it.key();
+ 
+     const QgsAttributeMap &attr = it.value();
+@@ -3314,6 +3322,9 @@
+   bool returnvalue = true;
+   for ( QgsGeometryMap::const_iterator it = geometry_map.constBegin(); it != geometry_map.constEnd(); ++it )
+   {
++    if ( inTransaction && !returnvalue ) // all of it is taken back below
++      break;
++
+     gdal::ogr_feature_unique_ptr theOGRFeature;
+     if ( useUpdateFeature )
+     {
+@@ -3510,6 +3521,9 @@
+   bool returnvalue = true;
+   for ( QgsFeatureIds::const_iterator it = id.begin(); it != id.end(); ++it )
+   {
++    if ( inTransaction && !returnvalue ) // all of it is taken back below
++      break;
++
+     if ( !deleteFeature( *it ) )
+     {
+       returnvalue = false;

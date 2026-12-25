@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="@APP_ID@"
     android:installLocation="auto"
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
@@ -28,12 +29,15 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:requestLegacyExternalStorage="true"
+        android:appComponentFactory="io.github.theonlyrealagentp.qtabgis.Factory"
+        tools:replace="android:appComponentFactory"
         android:enableOnBackInvokedCallback="false">
 
+        <!-- configChanges: all there are. For one that is missing Android ends the activity, and with it the program -->
         <activity
             android:name="io.github.theonlyrealagentp.qtabgis.SetupActivity"
             android:theme="@style/SetupTheme"
-            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|density|keyboard|keyboardHidden"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontScale|fontWeightAdjustment|assetsPaths"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -44,7 +48,7 @@
         <activity
             android:name="io.github.theonlyrealagentp.qtabgis.DesktopActivity"
             android:theme="@style/DesktopTheme"
-            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontScale|fontWeightAdjustment|assetsPaths"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize"

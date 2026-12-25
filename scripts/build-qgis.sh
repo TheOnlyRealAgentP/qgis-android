@@ -29,6 +29,8 @@ if [ "$step" = patch ] || [ "$step" = all ]; then
 fi
 
 if [ "$step" = configure ] || [ "$step" = all ]; then
+  # -ffp-contract=off: ARM compilers join "a * b + c" into one step that rounds once. Desktop QGIS rounds twice, and tools
+  # like slope, relief or random points should give the same numbers here (tests/stress checks that).
   # sip has to read the Android PyQt6 description, not the laptop's, which has X11 and Wayland parts
   hb=$(echo "$host"/lib/python$pv/site-packages/PyQt6)/bindings
   [ -e "$hb.host" ] || mv "$hb" "$hb.host"; rm -rf "$hb"; cp -r "$work/build/python-site/PyQt6/bindings" "$hb"
@@ -37,6 +39,7 @@ if [ "$step" = configure ] || [ "$step" = all ]; then
     -DQT_HOST_PATH="$work/qt/$QT_VERSION/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
     -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM="android-$ANDROID_MIN_API" \
     -DCMAKE_PREFIX_PATH="$libs;$deps" -DCMAKE_FIND_ROOT_PATH="$libs;$deps;$qt" \
+    -DCMAKE_C_FLAGS=-ffp-contract=off -DCMAKE_CXX_FLAGS=-ffp-contract=off \
     -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-z,max-page-size=16384 \
     -DPKG_CONFIG_EXECUTABLE="$work/tools/env/bin/pkg-config" -DFLEX_EXECUTABLE=/usr/bin/flex -DBISON_EXECUTABLE=/usr/bin/bison \
     -DPython_CROSSCOMPILING_EMULATOR=/usr/bin/env -DPython_EXECUTABLE="$host/bin/python" -DPython_INCLUDE_DIR="$py/include/python$pv" -DPython_LIBRARY="$py/lib/libpython$pv.so" \

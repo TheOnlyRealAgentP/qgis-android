@@ -3,6 +3,7 @@ package io.github.theonlyrealagentp.qtabgis;
 
 import android.Manifest;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
@@ -11,14 +12,17 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 
+import org.qtproject.qt.android.QtDensity;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 
 /** Runs the desktop application. Everything it reads from the environment has to be set before Qt loads. */
@@ -36,6 +40,11 @@ public class DesktopActivity extends QtActivity {
             set("PROJ_DATA", share + "/proj");
             set("SSL_CERT_FILE", share + "/ssl/cacert.pem");
             set("CURL_CA_BUNDLE", share + "/ssl/cacert.pem");
+            // A server that takes the call and then says nothing would hold the program for ever
+            set("GDAL_HTTP_CONNECTTIMEOUT", "20");
+            set("GDAL_HTTP_LOW_SPEED_TIME", "30");
+            set("GDAL_HTTP_LOW_SPEED_LIMIT", "1");
+            set("PGCONNECT_TIMEOUT", "20");
             // "Home" in the file dialogs and the Browser is the user's own storage; settings and caches stay inside the app.
             // Without file access it is Android/data/APP/files, which a computer can reach over USB.
             File own = getFilesDir(), reachable = getExternalFilesDir(null);
@@ -55,7 +64,20 @@ public class DesktopActivity extends QtActivity {
             Log.e("qTabGIS", "start-up", e);
         }
         super.onCreate(state);
+        current = new WeakReference<>(this);
         findViewById(android.R.id.content).setOnApplyWindowInsetsListener(this::fit);
+        density = getResources().getDisplayMetrics().density;
+    }
+
+    private float density;
+
+    @Override
+    public void onConfigurationChanged(Configuration to) {
+        super.onConfigurationChanged(to);
+        if (density == getResources().getDisplayMetrics().density) return;
+        density = getResources().getDisplayMetrics().density;
+        ViewGroup content = findViewById(android.R.id.content);
+        content.postDelayed(() -> { if (content.getChildCount() > 0) QtDensity.update(this, content.getChildAt(0)); }, 300);
     }
 
     /** Android's status bar gives its strip of the screen to the program. Swiping down from the top edge shows it. */
@@ -82,16 +104,51 @@ public class DesktopActivity extends QtActivity {
         }
     }
 
-    /** Android draws apps behind its own bars; a desktop window has to fit between them and above the keyboard. */
+    // Where the text cursor is, in pixels from the top of the program, and whether that is in the main window. From typingAt().
+    private int cursor;
+    private boolean inMainWindow = true;
+    private int covered;                  // height of the part of the program behind the keyboard
+    private static WeakReference<DesktopActivity> current = new WeakReference<>(null);
+
+    /**
+     * Android draws apps behind its own bars; a desktop window has to fit between them. The keyboard is another matter:
+     * the main window gets smaller when enough of it is left, so that all of it stays in reach. A dialog, or a small
+     * screen, keeps its size and moves up, just far enough to see the line that is being typed.
+     */
     private WindowInsets fit(View v, WindowInsets w) {
         if (Build.VERSION.SDK_INT >= 30) {
             if (hasWindowFocus() && w.isVisible(WindowInsets.Type.statusBars())) v.post(this::hideStatusBar);   // Qt shows it again while starting
-            Insets i = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            v.setPadding(i.left, i.top, i.right, i.bottom);
+            Insets bars = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int keyboard = Math.max(bars.bottom, w.getInsets(WindowInsets.Type.ime()).bottom);
+            boolean shrink = inMainWindow && v.getHeight() - bars.top - keyboard >= 480 * getResources().getDisplayMetrics().density;
+            v.setPadding(bars.left, bars.top, bars.right, shrink ? keyboard : bars.bottom);
+            covered = shrink ? 0 : keyboard - bars.bottom;
+            slide();
             return WindowInsets.CONSUMED;
         }
         v.setPadding(w.getSystemWindowInsetLeft(), w.getSystemWindowInsetTop(), w.getSystemWindowInsetRight(), w.getSystemWindowInsetBottom());
         return w.consumeSystemWindowInsets();
+    }
+
+    /** Moves the program up behind the keyboard, or back. */
+    private void slide() {
+        ViewGroup content = findViewById(android.R.id.content);
+        View program = content.getChildAt(0);
+        if (program == null) return;
+        int room = content.getHeight() - content.getPaddingTop() - content.getPaddingBottom() - covered;
+        program.setTranslationY(covered > 0 ? -Math.max(0, Math.min(covered, cursor - room)) : 0);
+    }
+
+    /** From the program (qgstouchmode.cpp), whenever the text cursor moves or another window comes to the front. */
+    public static void typingAt(int cursor, boolean inMainWindow) {
+        DesktopActivity a = current.get();
+        if (a != null) a.runOnUiThread(() -> {
+            boolean other = a.inMainWindow != inMainWindow;
+            a.cursor = cursor;
+            a.inMainWindow = inMainWindow;
+            if (other) a.findViewById(android.R.id.content).requestApplyInsets();
+            a.slide();
+        });
     }
 
     static { System.loadLibrary("qtabgis_environment"); }
