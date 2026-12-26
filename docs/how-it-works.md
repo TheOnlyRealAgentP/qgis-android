@@ -374,7 +374,17 @@ TAP="1400 1374" ./run.sh emulator-5580 $APP setup /sdcard/Documents/stress     #
 ./life.sh emulator-5580 $APP
 ```
 
-RESULTS
+Build 9 on an emulated tablet with 4 GB of memory, after the corrections below:
+
+| Stage | 4.4.1 | LTS |
+|---|---|---|
+| `ui` | 1,938 passed | 1,972 passed |
+| `fuzz` | 1,817 passed | 1,790 passed |
+| `net` | 118 passed; one test was wrong itself | 119 passed |
+| `full` | 19 passed | 19 passed |
+
+The touch code's own tests: 20 of 20. These stages ran before the last changes to sizes and panels, and are being repeated on the
+released packages. No test can show that a program has no errors left: reports are welcome.
 
 What it found, and what was done about it:
 

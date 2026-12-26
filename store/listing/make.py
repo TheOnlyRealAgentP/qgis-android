@@ -31,8 +31,8 @@ Three hydrology plugins by Harrison Stewart:
 • Engineering Map Sheet: a finished sheet with title block, legend, scale and notes from the map on screen
 
 GOOD TO KNOW
-• Made for large screens. A 10-inch or bigger tablet is best, with a mouse or pen and a keyboard for long work. It runs on phones, but the desktop layout is cramped there.
-• Buttons and lists are sized for fingers, and a long press opens right-click menus. With a mouse you can go back to the normal sizes: View menu, Touch Mode.
+• Made for large screens. A 10-inch or bigger tablet is best, with a mouse or pen and a keyboard for long work. It also runs on phones, best held sideways.
+• It looks like the desktop program and works with fingers: a long press opens right-click menus, two fingers move and zoom the map. Touch Mode is in the View menu.
 • Needs a 64-bit ARM device with Android 9 or later and about 1 GB of free space.
 • Not working yet: 3D map views, web pages inside print layouts, and the GRASS tools.
 • {other}
