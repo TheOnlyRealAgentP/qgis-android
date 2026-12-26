@@ -3,6 +3,7 @@ New name: qTabGIS LTS is now TabGIS LTS. Your projects and settings stay.
 • Tighter layout, like QGIS on a computer, with more room for the map
 • Better fit on phones
 • New icon
+• Opens GeoTIFFs with ZSTD, WebP and LERC compression
 • Work you haven't saved is kept when Android closes the app
 • Hundreds of layers in one map
 • Damaged files, a full storage and bad connections give a message instead of ending the app

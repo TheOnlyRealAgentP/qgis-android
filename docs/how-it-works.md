@@ -382,11 +382,12 @@ Build 9 on an emulated tablet with 4 GB of memory, after the corrections below:
 | `fuzz` | 1,817 passed | 1,790 passed |
 | `net` | 118 passed; one test was wrong itself | 119 passed |
 | `full` | 19 passed | 19 passed |
+| `heavy`, on build 10 | 36 passed | 36 passed |
 
-The touch code's own tests: 20 of 20. These stages ran before the last changes to sizes and panels, and are being repeated on
-build 10. On the released build 9, `heavy` passed on 4.4.1 for everything that doesn't need the large raster: making it failed, because
-GeoTIFFs compressed with ZSTD, WebP or LERC don't work in build 9. Build 10 adds them (`tiff` in [vcpkg.json](../deps/vcpkg.json)), and
-`heavy` now writes and reads each kind of compression. No test can show that a program has no errors left: reports are welcome.
+The touch code's own tests: 20 of 20. The first four stages ran before the last changes to sizes and panels, and are being repeated
+on build 10. In build 9 GeoTIFFs compressed with ZSTD, WebP or LERC didn't work, because the TIFF library was built without them; the
+`heavy` stage found it, and now writes and reads each kind of compression. An A0 sheet at 1200 dpi is refused with a message when the
+device hasn't enough memory for it. No test can show that a program has no errors left: reports are welcome.
 
 What it found, and what was done about it:
 
