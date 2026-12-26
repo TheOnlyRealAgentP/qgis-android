@@ -359,6 +359,7 @@ starts the app again and goes on with the next test.
 |---|---|
 | `upstream` | QGIS's own tests of the Processing tools, compared with the answers in QGIS's source |
 | `ui` | Presses every menu and toolbar entry with each kind of layer, opens every tool and turns every page of the settings. A window larger than the screen or a button outside it is a failure |
+| `map` | Taps, double taps and drags, also on a turned map: the place under the finger has to stay there |
 | `fuzz` | Opens files that were cut off, emptied or changed at random: vector, raster, mesh, point cloud, tiles, projects, styles |
 | `heavy` | A million points, a raster of 400 megapixels, 400 layers, an A0 sheet at 1200 dpi, 60,000 undo steps, files deleted while they are open; and the same thing many times, to see if memory grows |
 | `full` | A full storage while projects, edits, tool results and pictures are being saved |
@@ -384,8 +385,8 @@ Build 9 on an emulated tablet with 4 GB of memory, after the corrections below:
 | `full` | 19 passed | 19 passed |
 | `heavy`, on build 10 | 36 passed | 36 passed |
 
-The touch code's own tests: 20 of 20. The first four stages ran before the last changes to sizes and panels, and are being repeated
-on build 10. In build 9 GeoTIFFs compressed with ZSTD, WebP or LERC didn't work, because the TIFF library was built without them; the
+The touch code's own tests: 20 of 20. The first four stages ran before the last changes to sizes and panels, and have not been
+repeated in full on build 11 yet. In build 9 GeoTIFFs compressed with ZSTD, WebP or LERC didn't work, because the TIFF library was built without them; the
 `heavy` stage found it, and now writes and reads each kind of compression. An A0 sheet at 1200 dpi is refused with a message when the
 device hasn't enough memory for it. No test can show that a program has no errors left: reports are welcome.
 

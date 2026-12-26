@@ -1,0 +1,79 @@
+--- a/src/gui/maptools/qgsmaptoolpan.cpp
++++ b/src/gui/maptools/qgsmaptoolpan.cpp
+@@ -58,6 +58,8 @@
+ 
+ void QgsMapToolPan::canvasPressEvent( QgsMapMouseEvent *e )
+ {
++  mClickMovedMap = false;
++  mDoubleClicked = false;
+   if ( e->button() == Qt::LeftButton )
+   {
+     mCanvas->setCursor( QCursor( Qt::ClosedHandCursor ) );
+@@ -90,6 +92,10 @@
+         mCanvas->panActionEnd( e->pos() );
+         mDragging = false;
+       }
++      else if ( mDoubleClicked )
++      {
++        // the map is where the double click wants it
++      }
+       else // add pan to mouse cursor
+       {
+         if ( mCanvas->allowInteraction( QgsMapCanvasInteractionBlocker::Interaction::MapPanOnSingleClick ) )
+@@ -99,6 +105,8 @@
+           const QgsPointXY center = mCanvas->getCoordinateTransform()->toMapCoordinates( e->x(), e->y() );
+           mCanvas->setCenter( center );
+           mCanvas->refresh();
++          mCenterBeforeClick = prevCenter;
++          mClickMovedMap = true;
+ 
+           QgsDistanceArea da;
+           da.setEllipsoid( QgsProject::instance()->ellipsoid() );
+@@ -113,6 +121,7 @@
+       }
+     }
+   }
++  mDoubleClicked = false;
+   mCanvas->setCursor( mCursor );
+ }
+ 
+@@ -120,7 +129,16 @@
+ {
+   if ( !mPinching )
+   {
+-    mCanvas->zoomWithCenter( e->x(), e->y(), true );
++    // The first of the two clicks has moved the map: put it back, so that the place that was clicked stays under the pointer
++    if ( mClickMovedMap )
++      mCanvas->setCenter( mCenterBeforeClick );
++    mClickMovedMap = false;
++    mDoubleClicked = true;
++    // the same as the mouse wheel does. zoomWithCenter() would bring the place to the middle
++    const double factor = mCanvas->zoomInFactor();
++    const QgsPointXY place = mCanvas->getCoordinateTransform()->toMapCoordinates( e->x(), e->y() ), center = mCanvas->center();
++    const QgsPointXY newCenter( place.x() + ( center.x() - place.x() ) * factor, place.y() + ( center.y() - place.y() ) * factor );
++    mCanvas->zoomByFactor( factor, &newCenter );
+   }
+ }
+ 
+--- a/src/gui/maptools/qgsmaptoolpan.h
++++ b/src/gui/maptools/qgsmaptoolpan.h
+@@ -18,6 +18,7 @@
+ 
+ #include "qgis_gui.h"
+ #include "qgsmaptool.h"
++#include "qgspointxy.h"
+ 
+ class QgsMapCanvas;
+ 
+@@ -79,6 +80,11 @@
+     bool mDragging = false;
+     //! Flag to indicate a pinch gesture is taking place
+     bool mPinching = false;
++    //! The last click has moved the map, away from mCenterBeforeClick
++    bool mClickMovedMap = false;
++    //! The button is still down after a double click
++    bool mDoubleClicked = false;
++    QgsPointXY mCenterBeforeClick;
+ 
+     void pinchTriggered( QPinchGesture *gesture );
+ };

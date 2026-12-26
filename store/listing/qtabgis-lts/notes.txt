@@ -1,8 +1,10 @@
-Flood maps in three taps: the HAND Flood Modeler has an easy mode now. Tap a river, choose how much water, press Map the flood. It uses NOAA's public data for the United States.
+Flood maps in three taps: the HAND Flood Modeler has an easy mode now. Tap a river, choose how much water, press Map the flood. For the US, with NOAA's public data.
 
-• All three hydrology plugins have Easy and Pro buttons
-• Forecast, a past day since 1979, or a 2 to 50-year flood
-• Elsewhere: your own elevation raster and a water slider
-• Downloads go on where they stopped and work offline afterwards
+• Easy and Pro buttons in the hydrology plugins
+• Forecast, any day since 1979, or a 1 to 500-year flood
+• 8 drawing styles for map sheets
+• Elsewhere: your elevation raster
+• Downloads resume and work offline
+• Double tap zooms in where you tap
 
 Known gaps: no 3D map views, no web pages in print layouts, no GRASS tools.

@@ -76,6 +76,8 @@ QField's `processing.patch` is left out on purpose: it removes three Processing 
 
 `0036` (4.4 only) leaves out most of the margins of the welcome page beside the panels of a phone.
 
+`0037` keeps the place under the finger when two taps zoom in. QGIS centres the map at the first tap, zooms at the second and centres again when the finger is lifted, so the map ended somewhere else. The `map` stage of `tests/stress` checks it.
+
 The library netCDF has a patch of its own, `deps/ports/netcdf-c/damaged-header.patch`. A damaged file of 4 KB can claim a name of 4 GB, and the library asked for that much memory. Now a count is compared with the size of the file first.
 
 SQLite has one too, `deps/ports/sqlite3/failed-commit-stays-failed.patch`. When a commit fails while the file is being synced, and the file is closed while the storage is still full, the changes came back at the next opening, although the program had reported them as not saved. Saving again then stored them twice.
