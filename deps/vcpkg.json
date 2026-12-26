@@ -23,6 +23,7 @@
     "protobuf",
     { "name": "protobuf", "host": true },
     "sqlite3",
+    { "name": "tiff", "features": ["lerc", "libdeflate", "webp", "zstd"] },
     "zstd"
   ]
 }

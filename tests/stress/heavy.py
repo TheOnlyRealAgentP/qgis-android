@@ -61,11 +61,21 @@ def make_points():
 
 
 def make_raster():
-    d = gdal.GetDriverByName('GTiff').Create(D + '/large.tif', SIDE, SIDE, 1, gdal.GDT_Int16, ['TILED=YES', 'COMPRESS=ZSTD', 'BIGTIFF=YES', 'NUM_THREADS=ALL_CPUS']); d.SetGeoTransform((400000, 5, 0, 4500000, 0, -5)); d.SetProjection(QgsCoordinateReferenceSystem('EPSG:26912').toWkt())
+    d = gdal.GetDriverByName('GTiff').Create(D + '/large.tif', SIDE, SIDE, 1, gdal.GDT_Int16, ['TILED=YES', 'COMPRESS=ZSTD', 'BIGTIFF=YES', 'NUM_THREADS=ALL_CPUS']); assert d, gdal.GetLastErrorMsg() + ' %d MB free' % (shutil.disk_usage(D).free >> 20)
+    d.SetGeoTransform((400000, 5, 0, 4500000, 0, -5)); d.SetProjection(QgsCoordinateReferenceSystem('EPSG:26912').toWkt())
     x = np.arange(SIDE, dtype='f4')
     for y in range(0, SIDE, 1024):
         yy = np.arange(y, min(SIDE, y + 1024), dtype='f4')[:, None]; d.GetRasterBand(1).WriteArray((1500 + 400 * np.sin(x / 900) * np.cos(yy / 700) + 60 * np.sin(x / 37 + yy / 53)).astype('i2'), 0, y)
     d = None; return '%d MB file' % (os.path.getsize(D + '/large.tif') >> 20)
+
+
+def packed(kind):
+    # every way to compress a GeoTIFF that QGIS on a computer has: written, and read back by the app itself
+    lossy = kind in ('JPEG', 'WEBP'); f = f'{D}/packed-{kind}.tif'; os.makedirs(D, exist_ok=True); y, x = np.mgrid[0:512, 0:512]; a = (np.stack([x // 3, y // 3, (x + y) // 5]) if lossy else (1500 + 400 * np.sin(x / 90) + y)[None]).astype('u1' if lossy else 'i2')
+    opt = ['TILED=YES', f'COMPRESS={kind}'] + (['WEBP_LOSSLESS=YES'] if kind == 'WEBP' else []); d = gdal.GetDriverByName('GTiff').Create(f, 512, 512, len(a), gdal.GDT_Byte if lossy else gdal.GDT_Int16, opt); assert d, gdal.GetLastErrorMsg()
+    d.SetGeoTransform((400000, 5, 0, 4500000, 0, -5)); [d.GetRasterBand(i + 1).WriteArray(b) for i, b in enumerate(a)]; d = None
+    l = QgsRasterLayer(f, kind, 'gdal'); assert l.isValid(), 'does not open'; b = l.dataProvider().block(1, l.extent(), 512, 512); got = np.array([[b.value(r, c) for c in range(0, 512, 37)] for r in range(0, 512, 37)]); off = abs(got - a[0, ::37, ::37]).max(); assert off <= (6 if kind == 'JPEG' else 0), f'off by {off}'
+    return f'{os.path.getsize(f)} bytes'
 
 
 def show_points():
@@ -181,6 +191,7 @@ def windows(times=40):
 
 
 def vanish():
+    assert os.path.exists(D + '/large.tif'), 'no large raster to delete'
     shutil.copy(D + '/points.gpkg', D + '/gone.gpkg'); l = QgsVectorLayer(D + '/gone.gpkg', 'gone', 'ogr'); fresh(l); drawn(); l.startEditing(); l.changeAttributeValue(5, 3, 1.5); shutil.copy(D + '/large.tif', D + '/gone.tif'); r = QgsRasterLayer(D + '/gone.tif', 'gone', 'gdal'); QgsProject.instance().addMapLayer(r); drawn()
     for f in os.listdir(D):
         if f.startswith('gone'): os.remove(D + '/' + f)
@@ -198,7 +209,7 @@ def clean(): QgsProject.instance().clear(); wait(.5); shutil.rmtree(D, ignore_er
 
 def tests(home):
     kinds = lambda l: QgsCategorizedSymbolRenderer('kind', [QgsRendererCategory(f'k{i}', symbol(l), f'k{i}') for i in range(12)])
-    return [('make a million points', make_points), ('make a large raster', make_raster), ('show the points', show_points), ('pan over the points', lambda: pan(points)), ('pan over the raster', lambda: pan(raster)),
+    return [(f'GeoTIFF with {k}', lambda k=k: packed(k)) for k in ('NONE', 'DEFLATE', 'LZW', 'PACKBITS', 'LZMA', 'ZSTD', 'WEBP', 'LERC', 'LERC_DEFLATE', 'LERC_ZSTD', 'JPEG')] + [('make a million points', make_points), ('make a large raster', make_raster), ('show the points', show_points), ('pan over the points', lambda: pan(points)), ('pan over the raster', lambda: pan(raster)),
             ('categories', lambda: style(kinds)), ('heatmap', lambda: style(lambda l: QgsHeatmapRenderer())), ('clusters', lambda: style(cluster)), ('labels', labels), ('select', select), ('attribute table', table), ('edits', edits), ('polygon with a million corners', big_polygon), ('400 layers', layers),
             ('A0 as PDF, 300 dpi', lambda: sheet(300, 'pdf')), ('A0 as PNG, 300 dpi', lambda: sheet(300, 'png')), ('A0 as PNG, 1200 dpi', lambda: sheet(1200, 'png')), ('A3 as PNG, 600 dpi', lambda: sheet(600, 'png', 'A3')), ('24 tasks at once', tasks), ('project closed while it draws, 60 times', pull_away), ('project opened 60 times', again), ('windows opened 40 times', windows),
             ('files deleted while in use', vanish), ('file cut short while in use', replaced), ('clean up', clean)]
