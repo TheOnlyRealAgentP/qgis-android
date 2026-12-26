@@ -1,4 +1,4 @@
-# qTabGIS: QGIS desktop on Android (unofficial port)
+# TabGIS: QGIS desktop on Android (unofficial port)
 
 An unofficial build of the full QGIS desktop application for Android tablets.
 Not made, endorsed or supported by the QGIS project. QGIS itself: https://qgis.org
@@ -7,8 +7,8 @@ Two apps are built from the same scripts:
 
 | App | QGIS version |
 |---|---|
-| qTabGIS | 4.4.1, the current release |
-| qTabGIS LTS | 3.44.17, the long-term release |
+| TabGIS | 4.4.1, the current release |
+| TabGIS LTS | 3.44.17, the long-term release |
 
 The QGIS source is not copied into this repository. `scripts/fetch-sources.sh` downloads the
 official release, checks its SHA-256, and the small changes needed for Android are kept as

@@ -4,14 +4,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 APPS = {
-    'qtabgis': dict(title='qTabGIS: Desktop GIS', version='4.4.1', kind='the current release',
+    'qtabgis': dict(title='TabGIS: Desktop GIS', version='4.4.1', kind='the current release',
                     short='The full QGIS desktop on your Android tablet. An unofficial port.',
-                    other='Prefer the version that changes least? qTabGIS LTS is built from the long-term release.'),
-    'qtabgis-lts': dict(title='qTabGIS LTS: Desktop GIS', version='3.44.17', kind='the long-term release',
+                    other='Prefer the version that changes least? TabGIS LTS is built from the long-term release.'),
+    'qtabgis-lts': dict(title='TabGIS LTS: Desktop GIS', version='3.44.17', kind='the long-term release',
                         short='The long-term QGIS desktop on your Android tablet. An unofficial port.',
-                        other='Want the newest features instead? qTabGIS is built from the current release. Both can be installed side by side.'),
+                        other='Want the newest features instead? TabGIS is built from the current release. Both can be installed side by side.'),
 }
-FULL = '''qTabGIS is desktop GIS for Android tablets: the real desktop program with its menus, toolbars, panels and dialogs, not a cut-down viewer.
+FULL = '''TabGIS is desktop GIS for Android tablets: the real desktop program with its menus, toolbars, panels and dialogs, not a cut-down viewer.
 
 It is an unofficial port of QGIS {version}, {kind}, built from the original source code. It is not made, endorsed or supported by QGIS.ORG.
 

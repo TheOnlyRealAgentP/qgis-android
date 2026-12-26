@@ -35,7 +35,7 @@ The video link is optional. Each text may have 500 characters.
 
 > Opening and saving GIS projects (document and file management). A project (.qgz) lists, by path, the rasters, GeoPackages,
 > shapefiles with .shx, .dbf and .prj parts, styles and pictures it uses, often in several folders or on an SD card. The user
-> picks a project, and qTabGIS opens and edits all of these files where they are. The Browser panel shows folders and GIS files
+> picks a project, and TabGIS opens and edits all of these files where they are. The Browser panel shows folders and GIS files
 > so the user can find, add and manage data. The permission is optional, and files are never uploaded.
 
 **Technical reason:**

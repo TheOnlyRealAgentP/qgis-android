@@ -7,7 +7,7 @@ import os, random, shutil, tempfile, time
 from osgeo import gdal, ogr
 import numpy as np
 from qgis.core import QgsApplication, QgsCategorizedSymbolRenderer, QgsCoordinateReferenceSystem, QgsFeature, QgsGeometry, QgsHeatmapRenderer, QgsHillshadeRenderer, QgsLayoutExporter, QgsLayoutItemMap, QgsLayoutSize, QgsPalLayerSettings, QgsPointClusterRenderer, QgsPointXY, QgsPrintLayout, QgsProcessingAlgRunnerTask, QgsProcessingContext, QgsProcessingFeedback, QgsProject, QgsRasterLayer, QgsRectangle, QgsSymbol, QgsRendererCategory, QgsSingleSymbolRenderer, QgsUnitTypes, QgsVectorLayer, QgsVectorLayerSimpleLabeling
-from qgis.PyQt.QtCore import QEventLoop, QTimer
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QEventLoop, QTimer
 from qgis.PyQt.QtWidgets import QApplication, QDialog
 from qgis.utils import iface
 
@@ -173,7 +173,9 @@ def again(times=60):
 def windows(times=40):
     l = QgsVectorLayer(D + '/points.gpkg|subset=fid<100', 'few', 'ogr'); fresh(l); marks = []
     for i in range(times):
-        QTimer.singleShot(300, lambda: [w.reject() for w in QApplication.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible()]); iface.showLayerProperties(l); d = iface.showAttributeTable(l); wait(.1); d.close(); m = QgsPrintLayout(QgsProject.instance()); m.initializeDefaults(); m.setName(str(i)); QgsProject.instance().layoutManager().addLayout(m); w = iface.openLayoutDesigner(m); wait(.1); w.close(); QgsProject.instance().layoutManager().removeLayout(m); wait(.05)
+        QTimer.singleShot(300, lambda: [w.reject() for w in QApplication.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible()]); iface.showLayerProperties(l); d = iface.showAttributeTable(l); wait(.1); d.close(); m = QgsPrintLayout(QgsProject.instance()); m.initializeDefaults(); m.setName(str(i)); QgsProject.instance().layoutManager().addLayout(m); w = iface.openLayoutDesigner(m); wait(.1); w.close(); QgsProject.instance().layoutManager().removeLayout(m)
+        # closed windows go when their event loop comes round; this test keeps it busy, so 40 of them would pile up
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete); wait(.05)
         if i % 10 == 9: marks.append(rss())
     grew = marks[-1] - marks[1]; assert grew < 6 * (times - 20), f'memory grows: {marks} MB'; return f'{marks} MB'
 
