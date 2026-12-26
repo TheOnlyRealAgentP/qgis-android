@@ -22,11 +22,13 @@ patches in `patches/`. Exact versions of everything are in `versions.env`.
 |---|---|
 | ![Print layout](docs/images/qgis-4.4.1-print-layout-tablet.jpg) | ![Processing toolbox](docs/images/qgis-4.4.1-processing-tablet.jpg) |
 
-| The LTS with the HAND flood plugin | The LTS with a topographic map |
+| A flood map in three taps: river, how much water, *Map the flood* | The LTS with a topographic map |
 |---|---|
-| ![HAND flood modeler](docs/images/qgis-3.44.17-hand-flood-modeler.jpg) | ![Topographic map](docs/images/qgis-3.44.17-topography.jpg) |
+| ![HAND Flood Modeler, easy mode](docs/images/qgis-4.4.1-easy-flood.jpg) | ![Topographic map](docs/images/qgis-3.44.17-topography.jpg) |
 
-*The LTS pictures come from the same app package on an emulated 11-inch tablet.*
+<img src="docs/images/qgis-3.44.17-phone-flood.jpg" width="300" alt="The LTS on a phone-sized screen, with the flood panel below the map">
+
+*These three come from the same app packages on an emulated tablet and an emulated phone.*
 
 ## What works
 

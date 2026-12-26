@@ -13,7 +13,7 @@ WHAT YOU CAN DO
 
 ALSO INCLUDED
 Three hydrology plugins by Harrison Stewart:
-• HAND Flood Modeler: from an elevation raster to flood depth, with a live water-level slider
+• HAND Flood Modeler: tap a US river for a flood map from NOAA's public data, or use your own elevation raster with a live water slider
 • Bathymetry: river beds from soundings, storage curves, survey change and cross sections
 • Engineering Map Sheet: a finished sheet with title block, legend, scale and notes from the map on screen
 

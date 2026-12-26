@@ -1,11 +1,8 @@
-New name: qTabGIS is now TabGIS. Your projects and settings stay.
+Flood maps in three taps: the HAND Flood Modeler has an easy mode now. Tap a river, choose how much water, press Map the flood. It uses NOAA's public data for the United States.
 
-• Tighter layout, like QGIS on a computer, with more room for the map
-• Better fit on phones
-• New icon
-• Opens GeoTIFFs with ZSTD, WebP and LERC compression
-• Work you haven't saved is kept when Android closes the app
-• Hundreds of layers in one map
-• Damaged files, a full storage and bad connections give a message instead of ending the app
+• All three hydrology plugins have Easy and Pro buttons
+• Forecast, a past day since 1979, or a 2 to 50-year flood
+• Elsewhere: your own elevation raster and a water slider
+• Downloads go on where they stopped and work offline afterwards
 
 Known gaps: no 3D map views, no web pages in print layouts, no GRASS tools.
